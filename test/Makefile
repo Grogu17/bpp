@@ -6,7 +6,7 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = project.v
+PROJECT_SOURCES = common/reset_sync.v loader/io_imem.v loader/spi_loader.v loader/load_exec_ctrl.v io_engine/io_regs.v io_engine/io_csr.v io_engine/shift_engine.v io_engine/io_core.v pin_controller/in_sync_edge.v pin_controller/pin_ownership.v pin_controller/out_latches.v pin_controller/dir_od_ctrl.v pin_controller/pin_map.v timing/timer_counter.v timing/clk_div_delay.v tt_um_protoemu_top.v
 
 ifneq ($(GATES),yes)
 

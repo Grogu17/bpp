@@ -1,56 +1,61 @@
 # Tiny Tapeout project information
 project:
-  title:        ""      # Project title
-  author:       ""      # Your name
-  discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  ""      # One line description of what your project does
-  language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
-  clock_hz:     0       # Clock frequency in Hz (or 0 if not applicable)
+  title: "Programmable Protocol Emulator"
+  author: ""
+  discord: ""
+  description: "A programmable CPU-driven I/O engine for emulating digital communication protocols."
+  language: "Verilog"
+  clock_hz: 50000000
 
-  # How many tiles your design occupies? A single tile is about 202x155 uM.
-  tiles: "1x1"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2, 8x2, 3x4, 4x4, 5x4, 6x4 or 8x4
+  # Provisional until synthesis and physical-design analysis.
+  tiles: "1x1"
 
-  # Your top module name must start with "tt_um_". Make it unique by including your github username:
-  top_module:  "tt_um_example"
+  top_module: "tt_um_protoemu_top"
 
-  # List your project's source files here.
-  # Source files must be in ./src and you must list each source file separately, one per line.
-  # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
   source_files:
-    - "project.v"
+    - "common/reset_sync.v"
+    - "loader/io_imem.v"
+    - "loader/spi_loader.v"
+    - "loader/load_exec_ctrl.v"
+    - "io_engine/io_regs.v"
+    - "io_engine/io_csr.v"
+    - "io_engine/shift_engine.v"
+    - "io_engine/io_core.v"
+    - "pin_controller/in_sync_edge.v"
+    - "pin_controller/pin_ownership.v"
+    - "pin_controller/out_latches.v"
+    - "pin_controller/dir_od_ctrl.v"
+    - "pin_controller/pin_map.v"
+    - "timing/timer_counter.v"
+    - "timing/clk_div_delay.v"
+    - "tt_um_protoemu_top.v"
 
-# The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
-# This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
-  # Inputs
-  ui[0]: ""
-  ui[1]: ""
-  ui[2]: ""
-  ui[3]: ""
-  ui[4]: ""
-  ui[5]: ""
-  ui[6]: ""
-  ui[7]: ""
+  ui[0]: "LOADER_SCK"
+  ui[1]: "LOADER_CS_N"
+  ui[2]: "LOADER_MOSI"
+  ui[3]: "PROTOCOL_IN0"
+  ui[4]: "PROTOCOL_IN1"
+  ui[5]: "PROTOCOL_IN2"
+  ui[6]: "PROTOCOL_IN3"
+  ui[7]: "PROTOCOL_IN4"
 
-  # Outputs
-  uo[0]: ""
-  uo[1]: ""
-  uo[2]: ""
-  uo[3]: ""
-  uo[4]: ""
-  uo[5]: ""
-  uo[6]: ""
-  uo[7]: ""
+  uo[0]: "PROTOCOL_OUT0"
+  uo[1]: "PROTOCOL_OUT1"
+  uo[2]: "PROTOCOL_OUT2"
+  uo[3]: "PROTOCOL_OUT3"
+  uo[4]: "PROTOCOL_OUT4"
+  uo[5]: "PROTOCOL_OUT5"
+  uo[6]: "PROTOCOL_OUT6"
+  uo[7]: "MISO_IO_BUSY"
 
-  # Bidirectional pins
-  uio[0]: ""
-  uio[1]: ""
-  uio[2]: ""
-  uio[3]: ""
-  uio[4]: ""
-  uio[5]: ""
-  uio[6]: ""
-  uio[7]: ""
+  uio[0]: "PROTOCOL_BIDIR0"
+  uio[1]: "PROTOCOL_BIDIR1"
+  uio[2]: "PROTOCOL_BIDIR2"
+  uio[3]: "PROTOCOL_BIDIR3"
+  uio[4]: "PROTOCOL_BIDIR4"
+  uio[5]: "PROTOCOL_BIDIR5"
+  uio[6]: "PROTOCOL_BIDIR6"
+  uio[7]: "PROTOCOL_BIDIR7"
 
-# Do not change!
 yaml_version: 6
