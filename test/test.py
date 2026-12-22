@@ -875,3 +875,1385 @@ async def test_csr_event_priority_over_clear(dut):
     csr.csr_wdata_i.value = Release()
 
     dut._log.info("CSR event-priority test PASSED")
+
+# ------------------------------------------------------------
+# Timer counter verification
+# ------------------------------------------------------------
+
+@cocotb.test()
+async def test_timer_counter_behaviour(dut):
+    """Verify timer counting, priority, timeout and periodic operation."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    timer = dut.user_project.u_timer
+
+    # Directly control the timer inputs to isolate the timer.
+    inputs = {
+        "enable_i": timer.enable_i,
+        "clear_i": timer.clear_i,
+        "load_i": timer.load_i,
+        "load_value_i": timer.load_value_i,
+        "compare_value_i": timer.compare_value_i,
+        "periodic_i": timer.periodic_i,
+        "timeout_clr_i": timer.timeout_clr_i,
+    }
+
+    def drive(**values):
+        for name, value in values.items():
+            inputs[name].value = Force(value)
+
+    async def tick():
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    drive(
+        enable_i=0,
+        clear_i=0,
+        load_i=0,
+        load_value_i=0,
+        compare_value_i=0xFFFF,
+        periodic_i=0,
+        timeout_clr_i=0,
+    )
+
+    await tick()
+
+    assert int(timer.count_o.value) == 0
+    assert int(timer.match_o.value) == 0
+    assert int(timer.timeout_o.value) == 0
+
+    # 1. Basic counting.
+    drive(enable_i=1)
+    await tick()
+    assert int(timer.count_o.value) == 1
+
+    await tick()
+    assert int(timer.count_o.value) == 2
+
+    # 2. Load must take priority over counting.
+    drive(load_i=1, load_value_i=0x1234)
+    await tick()
+    assert int(timer.count_o.value) == 0x1234
+
+    drive(load_i=0)
+    await tick()
+    assert int(timer.count_o.value) == 0x1235
+
+    # 3. Clear must take priority over both load and counting.
+    drive(clear_i=1, load_i=1, load_value_i=0x0055)
+    await tick()
+    assert int(timer.count_o.value) == 0
+
+    drive(clear_i=0, load_i=0, enable_i=0)
+
+    # 4. One-shot comparison and timeout.
+    drive(
+        compare_value_i=2,
+        load_i=1,
+        load_value_i=2,
+    )
+    await tick()
+    assert int(timer.count_o.value) == 2
+    assert int(timer.match_o.value) == 0
+
+    drive(load_i=0, enable_i=1)
+    await tick()
+
+    assert int(timer.match_o.value) == 1
+    assert int(timer.timeout_o.value) == 1
+    assert int(timer.count_o.value) == 3
+
+    # Match is a pulse; timeout remains sticky.
+    await tick()
+
+    assert int(timer.match_o.value) == 0
+    assert int(timer.timeout_o.value) == 1
+    assert int(timer.count_o.value) == 4
+
+    # 5. Clear sticky timeout.
+    drive(enable_i=0, timeout_clr_i=1)
+    await tick()
+
+    assert int(timer.timeout_o.value) == 0
+
+    drive(timeout_clr_i=0)
+
+    # 6. Periodic mode: match resets counter to zero.
+    drive(
+        compare_value_i=2,
+        load_i=1,
+        load_value_i=2,
+        periodic_i=1,
+    )
+    await tick()
+
+    assert int(timer.count_o.value) == 2
+
+    drive(load_i=0, enable_i=1)
+    await tick()
+
+    assert int(timer.match_o.value) == 1
+    assert int(timer.count_o.value) == 0
+    assert int(timer.timeout_o.value) == 1
+
+    await tick()
+    assert int(timer.count_o.value) == 1
+    assert int(timer.match_o.value) == 0
+
+    await tick()
+    assert int(timer.count_o.value) == 2
+
+    await tick()
+    assert int(timer.match_o.value) == 1
+    assert int(timer.count_o.value) == 0
+
+    # 7. A new match must win over simultaneous timeout clear.
+    drive(
+        enable_i=0,
+        periodic_i=0,
+        timeout_clr_i=1,
+        compare_value_i=0x0010,
+    )
+    await tick()
+
+    assert int(timer.timeout_o.value) == 0
+
+    drive(
+        timeout_clr_i=0,
+        load_i=1,
+        load_value_i=0x0010,
+    )
+    await tick()
+
+    assert int(timer.count_o.value) == 0x0010
+
+    drive(
+        load_i=0,
+        enable_i=1,
+        timeout_clr_i=1,
+    )
+    await tick()
+
+    assert int(timer.match_o.value) == 1
+    assert int(timer.timeout_o.value) == 1
+    assert int(timer.count_o.value) == 0x0011
+
+    # Release forced signals.
+    for signal in inputs.values():
+        signal.value = Release()
+
+    dut._log.info("Timer counter verification PASSED")
+
+
+# ------------------------------------------------------------
+# Programmable clock divider and delay verification
+# ------------------------------------------------------------
+
+@cocotb.test()
+async def test_clock_divider_and_delay(dut):
+    """Verify divider interval, restart, pulse width and delay timing."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    timing = dut.user_project.u_timing
+
+    # Directly control timing module inputs.
+    inputs = {
+        "div_i": timing.div_i,
+        "tick_restart_i": timing.tick_restart_i,
+        "delay_start_i": timing.delay_start_i,
+        "delay_cycles_i": timing.delay_cycles_i,
+    }
+
+    def drive(**values):
+        for name, value in values.items():
+            inputs[name].value = Force(value)
+
+    async def tick():
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    drive(
+        div_i=2,
+        tick_restart_i=1,
+        delay_start_i=0,
+        delay_cycles_i=0,
+    )
+    await tick()
+
+    # --------------------------------------------------------
+    # 1. Divider interval: div=2 means one tick every 3 clocks.
+    # --------------------------------------------------------
+
+    drive(tick_restart_i=0)
+
+    await tick()
+    assert int(timing.tick_o.value) == 0
+
+    await tick()
+    assert int(timing.tick_o.value) == 0
+
+    await tick()
+    assert int(timing.tick_o.value) == 1
+
+    # Tick must be a one-cycle pulse.
+    await tick()
+    assert int(timing.tick_o.value) == 0
+
+    # --------------------------------------------------------
+    # 2. Restart must restart the divider counter.
+    # --------------------------------------------------------
+
+    drive(div_i=4, tick_restart_i=1)
+    await tick()
+    assert int(timing.tick_o.value) == 0
+
+    drive(tick_restart_i=0)
+
+    for _ in range(4):
+        await tick()
+        assert int(timing.tick_o.value) == 0
+
+    await tick()
+    assert int(timing.tick_o.value) == 1
+
+    # --------------------------------------------------------
+    # 3. Delay must remain busy for exactly N cycles.
+    # --------------------------------------------------------
+
+    drive(delay_start_i=1, delay_cycles_i=3)
+    await tick()
+    assert int(timing.delay_busy_o.value) == 1
+
+    drive(delay_start_i=0)
+
+    await tick()
+    assert int(timing.delay_busy_o.value) == 1
+
+    await tick()
+    assert int(timing.delay_busy_o.value) == 1
+
+    await tick()
+    assert int(timing.delay_busy_o.value) == 0
+
+    # --------------------------------------------------------
+    # 4. Zero-cycle delay must not become busy.
+    # --------------------------------------------------------
+
+    drive(delay_start_i=1, delay_cycles_i=0)
+    await tick()
+    assert int(timing.delay_busy_o.value) == 0
+
+    drive(delay_start_i=0)
+
+    # --------------------------------------------------------
+    # 5. A new delay request must reload an active delay.
+    # --------------------------------------------------------
+
+    drive(delay_start_i=1, delay_cycles_i=4)
+    await tick()
+    assert int(timing.delay_busy_o.value) == 1
+
+    drive(delay_start_i=0)
+    await tick()
+    assert int(timing.delay_busy_o.value) == 1
+
+    # Reload with a shorter two-cycle delay.
+    drive(delay_start_i=1, delay_cycles_i=2)
+    await tick()
+    assert int(timing.delay_busy_o.value) == 1
+
+    drive(delay_start_i=0)
+
+    await tick()
+    assert int(timing.delay_busy_o.value) == 1
+
+    await tick()
+    assert int(timing.delay_busy_o.value) == 0
+
+    # Release all forced inputs.
+    for signal in inputs.values():
+        signal.value = Release()
+
+    dut._log.info("Clock divider and delay verification PASSED")
+
+
+# ------------------------------------------------------------
+# Pin mapping, ownership, latches and open-drain verification
+# ------------------------------------------------------------
+
+@cocotb.test()
+async def test_pin_controller_behaviour(dut):
+    """Verify pin mapping, ownership, output operations and OD safety."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    pin_map = dut.user_project.u_pin_map
+    ownership = dut.user_project.u_ownership
+    latches = dut.user_project.u_latches
+    drive_ctrl = dut.user_project.u_pin_drive
+
+    async def settle():
+        await Timer(1, unit="ns")
+
+    async def tick():
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    # ========================================================
+    # 1. PIN MAPPING
+    # ========================================================
+
+    map_inputs = {
+        "sh_pins_i": pin_map.sh_pins_i,
+        "in_sync_i": pin_map.in_sync_i,
+        "out_lvl_i": pin_map.out_lvl_i,
+        "rise_i": pin_map.rise_i,
+        "fall_i": pin_map.fall_i,
+        "shift_active_i": pin_map.shift_active_i,
+        "sclk_active_i": pin_map.sclk_active_i,
+        "dout_active_i": pin_map.dout_active_i,
+        "sclk_val_i": pin_map.sclk_val_i,
+        "dout_val_i": pin_map.dout_val_i,
+        "rd_idx_i": pin_map.rd_idx_i,
+    }
+
+    def drive_map(**values):
+        for name, value in values.items():
+            map_inputs[name].value = Force(value)
+
+    # SCLK=P8, DOUT=P16, DIN=P3.
+    sh_pins = 8 | (16 << 5) | (3 << 10)
+
+    drive_map(
+        sh_pins_i=sh_pins,
+        in_sync_i=(1 << 3),
+        out_lvl_i=1,
+        rise_i=(1 << 3),
+        fall_i=0,
+        shift_active_i=1,
+        sclk_active_i=1,
+        dout_active_i=1,
+        sclk_val_i=1,
+        dout_val_i=0,
+        rd_idx_i=3,
+    )
+
+    await settle()
+
+    assert int(pin_map.sh_din_o.value) == 1
+    assert int(pin_map.sh_sclk_in_o.value) == 1
+    assert int(pin_map.sh_drive_mask_o.value) == ((1 << 0) | (1 << 8))
+    assert int(pin_map.sh_drive_val_o.value) == (1 << 0)
+    assert int(pin_map.rd_level_o.value) == 1
+    assert int(pin_map.rd_rise_o.value) == 1
+    assert int(pin_map.cfg_err_o.value) == 0
+
+    # Reading output latch P8 maps to out_lvl[0].
+    drive_map(rd_idx_i=8)
+    await settle()
+    assert int(pin_map.rd_level_o.value) == 1
+
+    # P24 is invalid for a shift input.
+    drive_map(
+        sh_pins_i=8 | (16 << 5) | (24 << 10),
+        shift_active_i=1,
+    )
+    await settle()
+    assert int(pin_map.cfg_err_o.value) == 1
+
+    # SCLK and DOUT cannot claim the same physical pin.
+    drive_map(
+        sh_pins_i=8 | (8 << 5) | (3 << 10),
+        shift_active_i=0,
+        sclk_active_i=1,
+        dout_active_i=1,
+    )
+    await settle()
+    assert int(pin_map.cfg_err_o.value) == 1
+
+    for signal in map_inputs.values():
+        signal.value = Release()
+
+    # ========================================================
+    # 2. PIN OWNERSHIP
+    # ========================================================
+
+    own_inputs = {
+        "touch_mask_i": ownership.touch_mask_i,
+        "sh_claim_i": ownership.sh_claim_i,
+        "cpu_claim_i": ownership.cpu_claim_i,
+    }
+
+    own_inputs["touch_mask_i"].value = Force(
+        (1 << 0) | (1 << 7) | (1 << 8) | (1 << 9)
+    )
+    own_inputs["sh_claim_i"].value = Force(1 << 8)
+    own_inputs["cpu_claim_i"].value = Force(1 << 9)
+
+    await settle()
+
+    # P7 is reserved, P8 belongs to shift, P9 belongs to CPU.
+    assert int(ownership.grant_mask_o.value) == (1 << 0)
+    assert int(ownership.conflict_o.value) == 1
+
+    # Unclaimed P0 and P1 should both be granted.
+    own_inputs["touch_mask_i"].value = Force(0x0003)
+    own_inputs["sh_claim_i"].value = Force(0)
+    own_inputs["cpu_claim_i"].value = Force(0)
+
+    await settle()
+
+    assert int(ownership.grant_mask_o.value) == 0x0003
+    assert int(ownership.conflict_o.value) == 0
+
+    for signal in own_inputs.values():
+        signal.value = Release()
+
+    # ========================================================
+    # 3. OUTPUT LATCH OPERATIONS
+    # ========================================================
+
+    latch_inputs = {
+        "wr_valid_i": latches.wr_valid_i,
+        "wr_port_i": latches.wr_port_i,
+        "wr_op_i": latches.wr_op_i,
+        "wr_data_i": latches.wr_data_i,
+        "grant_mask_i": latches.grant_mask_i,
+    }
+
+    def drive_latch(**values):
+        for name, value in values.items():
+            latch_inputs[name].value = Force(value)
+
+    # Grant all pins for isolated latch testing.
+    drive_latch(
+        wr_valid_i=0,
+        wr_port_i=0,
+        wr_op_i=0,
+        wr_data_i=0,
+        grant_mask_i=0xFFFF,
+    )
+    await tick()
+
+    # SET: 00000000 | 00000101 = 00000101.
+    drive_latch(wr_valid_i=1, wr_op_i=0, wr_data_i=0x05)
+    await tick()
+    assert int(latches.uo_lat_o.value) == 0x05
+
+    # CLR: clear bit 0.
+    drive_latch(wr_op_i=1, wr_data_i=0x01)
+    await tick()
+    assert int(latches.uo_lat_o.value) == 0x04
+
+    # TOGGLE: toggle bits 2 and 1.
+    drive_latch(wr_op_i=2, wr_data_i=0x06)
+    await tick()
+    assert int(latches.uo_lat_o.value) == 0x02
+
+    # WRITE: replace the complete latch value.
+    drive_latch(wr_op_i=3, wr_data_i=0xA5)
+    await tick()
+    assert int(latches.uo_lat_o.value) == 0xA5
+
+    # Direction register uses port 2.
+    drive_latch(wr_port_i=2, wr_op_i=3, wr_data_i=0x0F)
+    await tick()
+    assert int(latches.dir_lat_o.value) == 0x0F
+
+    # Invalid port 3 must not change any latch.
+    drive_latch(wr_port_i=3, wr_op_i=3, wr_data_i=0xFF)
+    await tick()
+    assert int(latches.uo_lat_o.value) == 0xA5
+    assert int(latches.dir_lat_o.value) == 0x0F
+
+    for signal in latch_inputs.values():
+        signal.value = Release()
+
+    # ========================================================
+    # 4. OPEN-DRAIN ELECTRICAL SAFETY
+    # ========================================================
+
+    drive_inputs = {
+        "uo_lat_i": drive_ctrl.uo_lat_i,
+        "uio_lat_i": drive_ctrl.uio_lat_i,
+        "dir_lat_i": drive_ctrl.dir_lat_i,
+        "od_mask_i": drive_ctrl.od_mask_i,
+        "sh_drive_mask_i": drive_ctrl.sh_drive_mask_i,
+        "sh_drive_val_i": drive_ctrl.sh_drive_val_i,
+    }
+
+    def drive_pin_output(**values):
+        for name, value in values.items():
+            drive_inputs[name].value = Force(value)
+
+    # All UIO pins are outputs and open-drain.
+    # Logical HIGH must release every pin.
+    drive_pin_output(
+        uo_lat_i=0xA5,
+        uio_lat_i=0xFF,
+        dir_lat_i=0xFF,
+        od_mask_i=0xFF,
+        sh_drive_mask_i=0,
+        sh_drive_val_i=0,
+    )
+
+    await settle()
+
+    assert int(drive_ctrl.uo_out_o.value) == 0xA5
+    assert int(drive_ctrl.uio_out_o.value) == 0x00
+    assert int(drive_ctrl.uio_oe_o.value) == 0x00
+
+    # Logical LOW must actively pull the open-drain pins LOW.
+    drive_pin_output(uio_lat_i=0x00)
+    await settle()
+
+    assert int(drive_ctrl.uio_out_o.value) == 0x00
+    assert int(drive_ctrl.uio_oe_o.value) == 0xFF
+
+    # Mixed push-pull and open-drain behaviour.
+    drive_pin_output(
+        uio_lat_i=0xF0,
+        dir_lat_i=0xFF,
+        od_mask_i=0x0F,
+    )
+    await settle()
+
+    assert int(drive_ctrl.uio_out_o.value) == 0xF0
+    assert int(drive_ctrl.uio_oe_o.value) == 0xFF
+
+    for signal in drive_inputs.values():
+        signal.value = Release()
+
+    dut._log.info("Pin controller verification PASSED")
+
+@cocotb.test()
+async def test_alu_instruction_group(dut):
+    """Verify all eight ALU operations and MOVI."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+
+    await reset_dut(dut)
+
+    program = [
+        0x1212,  # MOVI R1, 0x12
+        0x1403,  # MOVI R2, 0x03
+        0x2280,  # ADD R1, R2
+        0x2288,  # SUB R1, R2
+        0x2290,  # AND R1, R2
+        0x2298,  # OR R1, R2
+        0x22A0,  # XOR R1, R2
+        0x22A8,  # SHL1 R2
+        0x22B0,  # SHR1 R2
+        0x22B8,  # MOV R1, R2
+        0x0100,  # HALT
+    ]
+
+    for address, instruction in enumerate(program):
+        await spi_frame(
+            dut,
+            make_frame(cmd=0x01, addr=address, data=instruction)
+        )
+
+    await spi_frame(dut, make_frame(cmd=0x04, data=1))
+
+    core = dut.user_project.u_core
+    writes = []
+    stop_monitor = False
+
+    async def monitor():
+        while not stop_monitor:
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if int(core.rf_we_o.value):
+                writes.append((
+                    int(core.rf_waddr_o.value),
+                    int(core.rf_wdata_o.value)
+                ))
+
+    monitor_task = cocotb.start_soon(monitor())
+
+    await spi_frame(dut, make_frame(cmd=0x05))
+    await ClockCycles(dut.clk, 50)
+
+    stop_monitor = True
+    await ClockCycles(dut.clk, 2)
+
+    registers = dut.user_project.u_regs.regs
+
+    assert int(registers[1].value) == 0x0003
+    assert int(registers[2].value) == 0x0003
+
+    expected_writes = [
+    (1, 0x0012),  # MOVI R1, 0x12
+    (2, 0x0003),  # MOVI R2, 0x03
+    (1, 0x0015),  # ADD R1, R2
+    (1, 0x0012),  # SUB R1, R2
+    (1, 0x0002),  # AND R1, R2
+    (1, 0x0003),  # OR R1, R2
+    (1, 0x0000),  # XOR R1, R2
+    (1, 0x0006),  # SHL1 R2 -> R1
+    (1, 0x0001),  # SHR1 R2 -> R1
+    (1, 0x0003),  # MOV R1, R2
+]
+
+    assert writes == expected_writes, (
+        f"Incorrect ALU write sequence.\n"
+        f"Expected: {expected_writes}\n"
+        f"Actual: {writes}"
+    )
+
+    assert int(core.done_o.value) == 1
+    assert int(core.error_o.value) == 0
+
+    dut._log.info(f"ALU writes verified: {writes}")
+    dut._log.info("ALU instruction group PASSED")
+
+@cocotb.test()
+async def test_addi_signed_immediate(dut):
+    """Verify ADDI with positive, negative and boundary immediates."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+
+    await reset_dut(dut)
+
+    program = [
+        0x120A,  # MOVI R1, 10
+        0x3205,  # ADDI R1, +5  -> 15
+        0x32FD,  # ADDI R1, -3  -> 12
+        0x32EC,  # ADDI R1, -20 -> -8 (0xFFF8)
+        0x327F,  # ADDI R1, +127 -> 119
+        0x3280,  # ADDI R1, -128 -> -9 (0xFFF7)
+        0x0100,  # HALT
+    ]
+
+    for address, instruction in enumerate(program):
+        await spi_frame(
+            dut,
+            make_frame(cmd=0x01, addr=address, data=instruction)
+        )
+
+    await spi_frame(dut, make_frame(cmd=0x04, data=1))
+
+    core = dut.user_project.u_core
+    writes = []
+    stop_monitor = False
+
+    async def monitor():
+        while not stop_monitor:
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if int(core.rf_we_o.value):
+                writes.append((
+                    int(core.rf_waddr_o.value),
+                    int(core.rf_wdata_o.value)
+                ))
+
+    cocotb.start_soon(monitor())
+
+    await spi_frame(dut, make_frame(cmd=0x05))
+    await ClockCycles(dut.clk, 50)
+
+    stop_monitor = True
+    await ClockCycles(dut.clk, 2)
+
+    expected_writes = [
+        (1, 0x000A),
+        (1, 0x000F),
+        (1, 0x000C),
+        (1, 0xFFF8),
+        (1, 0x0077),
+        (1, 0xFFF7),
+    ]
+
+    registers = dut.user_project.u_regs.regs
+
+    assert writes == expected_writes, (
+        f"Incorrect ADDI write sequence.\n"
+        f"Expected: {expected_writes}\n"
+        f"Actual: {writes}"
+    )
+
+    assert int(registers[1].value) == 0xFFF7
+    assert int(core.done_o.value) == 1
+    assert int(core.error_o.value) == 0
+
+    dut._log.info(f"ADDI writes verified: {writes}")
+    dut._log.info("ADDI signed immediate test PASSED")
+
+@cocotb.test()
+async def test_jmp_call_ret(dut):
+    """Verify JMP, CALL and RET control flow."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+
+    await reset_dut(dut)
+
+    program = [
+        0x1201,  # 0: MOVI R1, 1
+        0x4004,  # 1: JMP 4
+        0x1202,  # 2: SKIPPED, R1 must not become 2
+        0x4106,  # 3: Unreachable
+        0x1203,  # 4: MOVI R1, 3
+        0x4808,  # 5: CALL 8
+        0x3201,  # 6: ADDI R1, +1 (return here)
+        0x400A,  # 7: JMP 10
+        0x3205,  # 8: ADDI R1, +5 (subroutine)
+        0x0200,  # 9: RET
+        0x0100,  # 10: HALT
+    ]
+
+    for address, instruction in enumerate(program):
+        await spi_frame(
+            dut,
+            make_frame(cmd=0x01, addr=address, data=instruction)
+        )
+
+    await spi_frame(dut, make_frame(cmd=0x04, data=1))
+
+    core = dut.user_project.u_core
+
+    await spi_frame(dut, make_frame(cmd=0x05))
+    await ClockCycles(dut.clk, 100)
+
+    registers = dut.user_project.u_regs.regs
+
+    assert int(registers[1].value) == 9, (
+        f"Expected R1=9, got {int(registers[1].value)}"
+    )
+
+    assert int(core.lr.value) == 6, (
+        f"Expected LR=6, got {int(core.lr.value)}"
+    )
+
+    assert int(core.done_o.value) == 1
+    assert int(core.error_o.value) == 0
+
+    dut._log.info("JMP, CALL and RET test PASSED")
+
+@cocotb.test()
+async def test_conditional_branches(dut):
+    """Verify BZ, BNZ and DJNZ, including taken and not-taken cases."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+
+    await reset_dut(dut)
+
+    program = [
+        0x1200,  # 0: MOVI R1, 0
+
+        0x5202,  # 1: BZ R1, +2 -> address 4
+        0x1A11,  # 2: SKIPPED
+        0x1A22,  # 3: SKIPPED
+
+        0x1401,  # 4: MOVI R2, 1
+        0x5442,  # 5: BNZ R2, +2 -> address 8
+        0x1A33,  # 6: SKIPPED
+        0x1A44,  # 7: SKIPPED
+
+        0x1400,  # 8: MOVI R2, 0
+        0x5442,  # 9: BNZ R2, +2 -> NOT taken
+        0x1604,  # 10: MOVI R3, 4
+
+        0x5602,  # 11: BZ R3, +2 -> NOT taken
+        0x3601,  # 12: ADDI R3, +1 -> R3 = 5
+
+        0x1803,  # 13: MOVI R4, 3
+        0x58BF,  # 14: DJNZ R4, -1 -> loop until zero
+
+        0x0100,  # 15: HALT
+    ]
+
+    for address, instruction in enumerate(program):
+        await spi_frame(
+            dut,
+            make_frame(cmd=0x01, addr=address, data=instruction)
+        )
+
+    await spi_frame(dut, make_frame(cmd=0x04, data=1))
+
+    core = dut.user_project.u_core
+
+    await spi_frame(dut, make_frame(cmd=0x05))
+    await ClockCycles(dut.clk, 120)
+
+    registers = dut.user_project.u_regs.regs
+
+    assert int(registers[1].value) == 0
+    assert int(registers[2].value) == 0
+    assert int(registers[3].value) == 5
+    assert int(registers[4].value) == 0
+
+    # R5 must remain zero because all its writes were skipped.
+    assert int(registers[5].value) == 0
+
+    assert int(core.done_o.value) == 1
+    assert int(core.error_o.value) == 0
+
+    dut._log.info("BZ, BNZ and DJNZ verified")
+    dut._log.info("Conditional branch test PASSED")
+
+
+# ------------------------------------------------------------
+# Malformed SPI frame tests
+# ------------------------------------------------------------
+
+async def spi_frame_with_length(dut, frame, bit_count):
+    """Send a deliberately short or overlong SPI transaction."""
+
+    response = 0
+
+    dut.ui_in.value = 0b00000010
+    await ClockCycles(dut.clk, 8)
+
+    dut.ui_in.value = 0
+    await ClockCycles(dut.clk, 8)
+
+    for bit_index in range(bit_count):
+        mosi = (frame >> (47 - bit_index)) & 1 if bit_index < 48 else 0
+
+        dut.ui_in.value = (mosi << 2)
+        await ClockCycles(dut.clk, 4)
+
+        dut.ui_in.value = (mosi << 2) | 1
+        await ClockCycles(dut.clk, 4)
+
+        if bit_index < 24:
+            response = (response << 1) | int(dut.uo_out.value[7])
+
+        dut.ui_in.value = (mosi << 2)
+        await ClockCycles(dut.clk, 4)
+
+    dut.ui_in.value = 0b00000010
+    await ClockCycles(dut.clk, 10)
+
+    return response
+
+
+async def check_malformed_write_is_rejected(dut, malformed_bit_count):
+    """Verify malformed WRITE_IO frames cannot modify instruction memory."""
+
+    address = 0x35
+    original_data = 0x5AA5
+    attempted_data = 0xC33C
+
+    # Establish a known value using a valid write.
+    await spi_frame(dut, make_frame(0x01, address, original_data))
+
+    # Attempt to overwrite it using a malformed frame.
+    malformed_write = make_frame(0x01, address, attempted_data)
+    await spi_frame_with_length(dut, malformed_write, malformed_bit_count)
+
+    # The next frame clocks out the previous frame's status.
+    status_response = await spi_frame(dut, make_frame(0x00))
+    frame_error = response_status(status_response) & 0x01
+
+    assert frame_error == 1, (
+        f"Expected frame error for {malformed_bit_count}-bit frame, "
+        f"got status 0x{response_status(status_response):02X}"
+    )
+
+    # Read the address back; READ_IO data is returned in the following frame.
+    await spi_frame(dut, make_frame(0x03, address, 0))
+    read_response = await spi_frame(dut, make_frame(0x00))
+    received_data = read_response & 0xFFFF
+
+    assert received_data == original_data, (
+        f"Malformed {malformed_bit_count}-bit frame changed memory: "
+        f"expected 0x{original_data:04X}, got 0x{received_data:04X}"
+    )
+
+
+@cocotb.test()
+async def test_spi_short_frame_rejected_without_write(dut):
+    """A 40-bit frame must be rejected without modifying instruction memory."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    await check_malformed_write_is_rejected(dut, 40)
+
+
+@cocotb.test()
+async def test_spi_overlong_frame_rejected_without_write(dut):
+    """A 49-bit frame must be rejected without modifying instruction memory."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    await check_malformed_write_is_rejected(dut, 49)
+
+
+@cocotb.test()
+async def test_reset_command_clears_program_validity(dut):
+    """RESET must stop execution and invalidate the committed program."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    # Commit an I/O program.
+    await spi_frame(dut, make_frame(cmd=0x04, data=0x0001))
+    response = await spi_frame(dut, make_frame(cmd=0x00))
+    status = response_status(response)
+
+    assert (status >> 7) & 1 == 1, (
+        f"Program should be valid after COMMIT: status=0x{status:02X}"
+    )
+
+    # Start execution.
+    await spi_frame(dut, make_frame(cmd=0x05))
+    response = await spi_frame(dut, make_frame(cmd=0x00))
+    status = response_status(response)
+
+    assert (status >> 5) & 1 == 1, (
+        f"Execution should be active after START: status=0x{status:02X}"
+    )
+
+    # RESET while running.
+    await spi_frame(dut, make_frame(cmd=0x07))
+    response = await spi_frame(dut, make_frame(cmd=0x00))
+    status = response_status(response)
+
+    assert (status >> 5) & 1 == 0, (
+        f"RESET should stop execution: status=0x{status:02X}"
+    )
+
+    assert (status >> 7) & 1 == 0, (
+        f"RESET should invalidate the I/O program: status=0x{status:02X}"
+    )
+
+    # START must now be rejected because the program is no longer valid.
+    await spi_frame(dut, make_frame(cmd=0x05))
+    response = await spi_frame(dut, make_frame(cmd=0x00))
+    status = response_status(response)
+
+    assert (status >> 1) & 1 == 1, (
+        f"START after RESET should be rejected: status=0x{status:02X}"
+    )
+    assert (status >> 5) & 1 == 0, (
+        f"Execution must remain inactive: status=0x{status:02X}"
+    )
+
+
+
+@cocotb.test()
+async def test_spi_complete_response_alignment(dut):
+    """Verify all 24 response bits: status, rejection and read data."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    address = 0x21
+    expected_data = 0xA65C
+
+    # Write first, then commit so valid_io remains asserted.
+    await spi_frame(dut, make_frame(0x01, address, expected_data))
+    await spi_frame(dut, make_frame(0x04, data=0x0001))
+
+    # Read the known value and check all 24 response bits.
+    await spi_frame(dut, make_frame(0x03, address, 0))
+    response = await spi_frame(dut, make_frame(0x00))
+
+    expected_response = 0x800000 | expected_data
+    assert response == expected_response, (
+        f"Expected 0x{expected_response:06X}, received 0x{response:06X}"
+    )
+
+    # Unknown command sets the rejection bit; valid_io stays asserted.
+    await spi_frame(dut, make_frame(0x08))
+    response = await spi_frame(dut, make_frame(0x00))
+
+    expected_response = 0x820000 | expected_data
+    assert response == expected_response, (
+        f"Expected 0x{expected_response:06X}, received 0x{response:06X}"
+    )
+
+
+@cocotb.test()
+async def test_spi_last_valid_memory_address(dut):
+    """Verify that the final valid 8-bit instruction address works."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    address = 0xFF
+    expected_data = 0xB72D
+
+    await spi_frame(dut, make_frame(0x01, address, expected_data))
+    await spi_frame(dut, make_frame(0x03, address, 0))
+    response = await spi_frame(dut, make_frame(0x00))
+
+    received_data = response & 0xFFFF
+    assert received_data == expected_data, (
+        f"Address 0xFF: expected 0x{expected_data:04X}, "
+        f"received 0x{received_data:04X}"
+    )
+
+
+@cocotb.test()
+async def test_spi_read_command_rejected_during_run(dut):
+    """Verify READ_IO is rejected during RUN, while NOP and STOP work."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    # Make the I/O program valid and start execution.
+    await spi_frame(dut, make_frame(0x04, data=0x0001))
+    await spi_frame(dut, make_frame(0x05))
+
+    # READ_IO must be rejected while execution is active.
+    await spi_frame(dut, make_frame(0x03, 0x00, 0))
+    response = await spi_frame(dut, make_frame(0x00))
+
+    status = response_status(response)
+    assert (status >> 5) & 1 == 1, (
+        f"Expected exec_mode=1 during RUN, status=0x{status:02X}"
+    )
+    assert (status >> 1) & 1 == 1, (
+        f"Expected command rejection during RUN, status=0x{status:02X}"
+    )
+
+    # STOP must be accepted and return the controller to LOAD.
+    await spi_frame(dut, make_frame(0x06))
+    response = await spi_frame(dut, make_frame(0x00))
+
+    status = response_status(response)
+    assert (status >> 5) & 1 == 0, (
+        f"Expected exec_mode=0 after STOP, status=0x{status:02X}"
+    )
+
+
+@cocotb.test()
+async def test_spi_reset_invalidates_program_while_in_load(dut):
+    """RESET in LOAD must invalidate a previously committed program."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    # Commit a program and verify validity.
+    await spi_frame(dut, make_frame(0x04, data=0x0001))
+    response = await spi_frame(dut, make_frame(0x00))
+    assert (response_status(response) >> 7) & 1 == 1
+
+    # RESET while already in LOAD.
+    await spi_frame(dut, make_frame(0x07))
+    response = await spi_frame(dut, make_frame(0x00))
+
+    status = response_status(response)
+    assert (status >> 7) & 1 == 0, (
+        f"RESET failed to clear program validity: status=0x{status:02X}"
+    )
+    assert (status >> 5) & 1 == 0, (
+        f"Unexpected execution after RESET: status=0x{status:02X}"
+    )
+
+    # START must now be rejected because the program is invalid.
+    await spi_frame(dut, make_frame(0x05))
+    response = await spi_frame(dut, make_frame(0x00))
+
+    status = response_status(response)
+    assert (status >> 5) & 1 == 0
+    assert (status >> 1) & 1 == 1, (
+        f"START should be rejected after RESET: status=0x{status:02X}"
+    )
+
+
+@cocotb.test()
+async def test_repeated_commit_start_stop_cycles(dut):
+    """Stress repeated LOAD/RUN transitions through the SPI loader."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    for cycle in range(10):
+
+        # COMMIT while in LOAD.
+        await spi_frame(dut, make_frame(0x04, data=0x0001))
+        response = await spi_frame(dut, make_frame(0x00))
+        status = response_status(response)
+
+        assert (status >> 7) & 1 == 1, (
+            f"Cycle {cycle}: program validity lost after COMMIT, "
+            f"status=0x{status:02X}"
+        )
+        assert (status >> 5) & 1 == 0, (
+            f"Cycle {cycle}: unexpectedly in RUN after COMMIT, "
+            f"status=0x{status:02X}"
+        )
+
+        # START and verify RUN.
+        await spi_frame(dut, make_frame(0x05))
+        response = await spi_frame(dut, make_frame(0x00))
+        status = response_status(response)
+
+        assert (status >> 5) & 1 == 1, (
+            f"Cycle {cycle}: START did not enter RUN, "
+            f"status=0x{status:02X}"
+        )
+
+        # STOP and verify return to LOAD.
+        await spi_frame(dut, make_frame(0x06))
+        response = await spi_frame(dut, make_frame(0x00))
+        status = response_status(response)
+
+        assert (status >> 5) & 1 == 0, (
+            f"Cycle {cycle}: STOP did not return to LOAD, "
+            f"status=0x{status:02X}"
+        )
+
+        assert (status >> 7) & 1 == 1, (
+            f"Cycle {cycle}: program validity unexpectedly lost after STOP, "
+            f"status=0x{status:02X}"
+        )
+
+    dut._log.info("Successfully completed 10 COMMIT/START/STOP cycles.")
+
+
+@cocotb.test()
+async def test_repeated_reset_during_run(dut):
+    """Stress RESET during RUN and verify program invalidation."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    for cycle in range(10):
+
+        # Commit a valid program.
+        await spi_frame(dut, make_frame(0x04, data=0x0001))
+        response = await spi_frame(dut, make_frame(0x00))
+        status = response_status(response)
+
+        assert (status >> 7) & 1 == 1, (
+            f"Cycle {cycle}: COMMIT did not set program validity"
+        )
+
+        # Enter RUN.
+        await spi_frame(dut, make_frame(0x05))
+        response = await spi_frame(dut, make_frame(0x00))
+        status = response_status(response)
+
+        assert (status >> 5) & 1 == 1, (
+            f"Cycle {cycle}: START did not enter RUN"
+        )
+
+        # RESET while running.
+        await spi_frame(dut, make_frame(0x07))
+        response = await spi_frame(dut, make_frame(0x00))
+        status = response_status(response)
+
+        assert (status >> 5) & 1 == 0, (
+            f"Cycle {cycle}: RESET failed to stop execution, "
+            f"status=0x{status:02X}"
+        )
+        assert (status >> 7) & 1 == 0, (
+            f"Cycle {cycle}: RESET failed to clear program validity, "
+            f"status=0x{status:02X}"
+        )
+
+        # START must be rejected until another COMMIT.
+        await spi_frame(dut, make_frame(0x05))
+        response = await spi_frame(dut, make_frame(0x00))
+        status = response_status(response)
+
+        assert (status >> 5) & 1 == 0, (
+            f"Cycle {cycle}: execution restarted without COMMIT"
+        )
+        assert (status >> 1) & 1 == 1, (
+            f"Cycle {cycle}: START was not rejected after RESET, "
+            f"status=0x{status:02X}"
+        )
+
+    dut._log.info("Successfully completed 10 RESET-during-RUN cycles.")
+
+
+@cocotb.test()
+async def test_spi_loaded_program_executes_to_halt(dut):
+    """Load HALT through SPI and verify actual I/O-engine execution."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    # Program: address 0 = HALT.
+    await spi_frame(dut, make_frame(0x01, 0x0000, 0x0100))
+
+    # Commit the loaded I/O program.
+    await spi_frame(dut, make_frame(0x04, data=0x0001))
+
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+
+    assert (status >> 7) & 1 == 1, (
+        f"Program was not marked valid: status=0x{status:02X}"
+    )
+
+    # Start execution.
+    await spi_frame(dut, make_frame(0x05))
+
+    # Poll status through subsequent SPI NOP transactions.
+    final_status = 0
+    completed = False
+
+    for _ in range(5):
+        response = await spi_frame(dut, make_frame(0x00))
+        final_status = response_status(response)
+
+        if (final_status >> 3) & 1:
+            completed = True
+            break
+
+    assert completed, (
+        f"I/O engine did not complete HALT. "
+        f"Last status=0x{final_status:02X}"
+    )
+
+    assert (final_status >> 4) & 1 == 0, (
+        f"I/O engine remained busy after HALT: "
+        f"status=0x{final_status:02X}"
+    )
+
+    assert (final_status >> 2) & 1 == 0, (
+        f"I/O engine reported an execution error: "
+        f"status=0x{final_status:02X}"
+    )
+
+    assert (final_status >> 5) & 1 == 1, (
+        f"Controller unexpectedly left RUN: "
+        f"status=0x{final_status:02X}"
+    )
+
+    dut._log.info("SPI-loaded HALT program executed successfully.")
+
+
+@cocotb.test()
+async def test_spi_loaded_program_drives_uo_output(dut):
+    """Load a program through SPI and verify a physical output pin."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    # Program:
+    # Address 0: SET uo_out[3].
+    # Address 1: HALT.
+    await spi_frame(dut, make_frame(0x01, 0x0000, 0x6008))
+    await spi_frame(dut, make_frame(0x01, 0x0001, 0x0100))
+
+    # Commit and verify program validity.
+    await spi_frame(dut, make_frame(0x04, data=0x0001))
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+
+    assert (status >> 7) & 1 == 1, (
+        f"Program was not marked valid: status=0x{status:02X}"
+    )
+
+    # Start execution and poll for completion.
+    await spi_frame(dut, make_frame(0x05))
+
+    final_status = 0
+    completed = False
+
+    for _ in range(8):
+        response = await spi_frame(dut, make_frame(0x00))
+        final_status = response_status(response)
+        if (final_status >> 3) & 1:
+            completed = True
+            break
+
+    assert completed, (
+        f"I/O engine did not complete output program: "
+        f"status=0x{final_status:02X}"
+    )
+    assert (final_status >> 2) & 1 == 0, (
+        f"I/O engine reported an error: status=0x{final_status:02X}"
+    )
+    assert int(dut.uo_out.value) & 0x08, (
+        f"uo_out[3] was not driven HIGH: uo_out=0x{int(dut.uo_out.value):02X}"
+    )
+
+    dut._log.info("SPI-loaded program successfully drove uo_out[3] HIGH.")
+
+
+@cocotb.test()
+async def test_spi_loaded_reserved_pin_write_blocked(dut):
+    """Verify integrated ownership protection for reserved pin P15."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    # Attempt reserved P15 write, read conflict CSR into R2, then HALT.
+    await spi_frame(dut, make_frame(0x01, 0x0000, 0x6080))
+    await spi_frame(dut, make_frame(0x01, 0x0001, 0xE470))
+    await spi_frame(dut, make_frame(0x01, 0x0002, 0x0100))
+    await spi_frame(dut, make_frame(0x04, data=0x0001))
+
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+    assert (status >> 7) & 1 == 1, (
+        f"Program was not marked valid: status=0x{status:02X}"
+    )
+
+    await spi_frame(dut, make_frame(0x05))
+
+    final_status = 0
+    completed = False
+    for _ in range(8):
+        response = await spi_frame(dut, make_frame(0x00))
+        final_status = response_status(response)
+        if (final_status >> 3) & 1:
+            completed = True
+            break
+
+    assert completed, (
+        f"I/O engine did not complete: status=0x{final_status:02X}"
+    )
+    assert (final_status >> 2) & 1 == 0, (
+        f"Unexpected I/O execution error: status=0x{final_status:02X}"
+    )
+
+    # P15 must remain protected: its output-latch bit must stay LOW.
+    uo_latch = int(dut.user_project.uo_lat.value)
+    assert (uo_latch & 0x80) == 0, (
+        f"Reserved P15 latch was modified: uo_lat=0x{uo_latch:02X}"
+    )
+
+    # Sticky bit 1 records the pin ownership conflict.
+    sticky = int(dut.user_project.u_csr.sticky.value)
+    assert sticky & 0x02, (
+        f"Pin ownership conflict was not recorded: sticky=0x{sticky:02X}"
+    )
+
+    # Verify the conflict flag is readable through CSR[7] by the program.
+    r2 = int(dut.user_project.u_regs.regs[2].value)
+    assert r2 & 0x02, (
+        f"CSR conflict readback failed: R2=0x{r2:04X}"
+    )
+
+    dut._log.info(
+        "PIN OWNERSHIP PASS: P15 protected; sticky conflict "
+        "recorded and successfully read through CSR."
+    )

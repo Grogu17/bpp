@@ -22,7 +22,7 @@ module shift_engine (
     reg [1:0] stop_left;
     reg din_prev;
     wire [4:0] width_count = {1'b0,width_i}+1'b1;
-    wire [15:0] rx_shifted = msb_first_i ? {rx_shift[14:0],din_i} : {din_i,rx_shift[15:1]};
+    wire [15:0] rx_shifted = msb_first_i ? {rx_shift[14:0],din_i} : ((rx_shift >> 1) | ({{15{1'b0}},din_i} << width_i));
     wire [15:0] tx_shifted = msb_first_i ? {tx_shift[14:0],1'b0} : {1'b0,tx_shift[15:1]};
 
     always @(posedge clk_i or negedge rst_n_i) begin
@@ -66,7 +66,7 @@ module shift_engine (
                                 rx_shift<=rx_shifted;
                             end else begin
                                 tx_shift<=tx_shifted;
-                                dout_o<=msb_first_i ? tx_shift[14] : tx_shift[1];
+                                dout_o<=msb_first_i ? tx_shift[15] : tx_shift[0];
                             end
                             if (phase==0) phase<=1;
                             else begin
@@ -78,14 +78,19 @@ module shift_engine (
                             end
                         end
                         ASYNC_START: begin
-                            if (phase==0) phase<=1;
-                            else begin
-                                phase<=0;
-                                if (dir_i) begin
-                                    if (din_i) begin error_o<=1;state<=IDLE;busy_o<=0;done_o<=1;end
-                                    else begin state<=ASYNC_DATA;bits_left<=width_count;end
+                            if (dir_i) begin
+                                // RX validates the start bit at its midpoint.
+                                if (din_i) begin
+                                    error_o<=1; state<=IDLE; busy_o<=0; done_o<=1;
                                 end else begin
-                                    state<=ASYNC_DATA;bits_left<=width_count;
+                                    state<=ASYNC_DATA; bits_left<=width_count; phase<=0;
+                                end
+                            end else begin
+                                // TX holds the start bit for one complete bit period.
+                                if (phase==0) phase<=1;
+                                else begin
+                                    phase<=0;
+                                    state<=ASYNC_DATA; bits_left<=width_count;
                                     dout_o<=msb_first_i ? tx_shift[15] : tx_shift[0];
                                     tx_shift<=tx_shifted;
                                 end
@@ -102,7 +107,7 @@ module shift_engine (
                                     end else bits_left<=bits_left-1'b1;
                                 end else begin
                                     if (bits_left<=1) begin state<=ASYNC_STOP;bits_left<={3'b000,stop_left};dout_o<=1'b1;end
-                                    else begin bits_left<=bits_left-1'b1;tx_shift<=tx_shifted;dout_o<=msb_first_i ? tx_shift[14] : tx_shift[1];end
+                                    else begin bits_left<=bits_left-1'b1;tx_shift<=tx_shifted;dout_o<=msb_first_i ? tx_shift[15] : tx_shift[0];end
                                 end
                             end
                         end

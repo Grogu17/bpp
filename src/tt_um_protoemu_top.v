@@ -59,7 +59,7 @@ module tt_um_protoemu_top #(
     wire dly_start,dly_busy; wire [15:0] dly_cycles; wire sh_start,sh_abort,sh_dir,sh_msb; wire [3:0] sh_width; wire [15:0] sh_tx,sh_rx; wire sh_busy,sh_done,sh_error;
     io_regs u_regs(.clk_i(clk),.rst_n_i(eng_rst_n),.we_i(rf_we),.waddr_i(rf_wa),.wdata_i(rf_wd),.raddr_a_i(rf_ra),.raddr_b_i(rf_rb),.rdata_a_o(rf_da),.rdata_b_o(rf_db));
     io_csr u_csr(.clk_i(clk),.rst_n_i(eng_rst_n),.csr_we_i(csr_we),.csr_addr_i(csr_addr),.csr_wdata_i(csr_wd),.tmr_count_i(tmr_count),.sh_busy_i(sh_busy),
-        .ev_timeout_i(ev_timeout),.ev_conflict_i(pin_conflict),.ev_illegal_i(ev_illegal),.ev_shift_err_i(sh_error|cfg_err),.csr_rdata_o(csr_rd),
+        .ev_timeout_i(ev_timeout),.ev_conflict_i(pin_conflict),.ev_illegal_i(ev_illegal),.ev_shift_err_i(shift_error),.csr_rdata_o(csr_rd),
         .od_mask_o(od_mask),.sh_div_o(sh_div),.sh_cfg_o(sh_cfg),.sh_pins_o(sh_pins),.tmr_cmp_o(tmr_cmp),.tmr_en_o(tmr_en),.tmr_periodic_o(tmr_periodic),
         .tmr_clear_o(tmr_clear),.tmr_load_o(tmr_load),.tmr_load_val_o(tmr_load_val),.timeout_clr_o(timeout_clr));
     timer_counter u_timer(.clk_i(clk),.rst_n_i(eng_rst_n),.enable_i(tmr_en),.clear_i(tmr_clear),.load_i(tmr_load),.load_value_i(tmr_load_val),
@@ -70,6 +70,20 @@ module tt_um_protoemu_top #(
     in_sync_edge u_input_sync(.clk_i(clk),.rst_n_i(eng_rst_n),.in_raw_i({uio_in,ui_in}),.in_sync_o(in_sync),.rise_o(rise),.fall_o(fall));
     wire [7:0] uo_lat,uio_lat,dir_lat; wire [15:0] touch_mask,grant_mask;
     wire [15:0] sh_drive_mask,sh_drive_val; wire sh_din,sh_sclk_in; wire cfg_err;
+    reg cfg_err_latched;
+    wire shift_error = sh_error | cfg_err | cfg_err_latched;
+
+    always @(posedge clk or negedge eng_rst_n) begin
+        if (!eng_rst_n)
+            cfg_err_latched <= 1'b0;
+        else if (sh_start)
+            cfg_err_latched <= 1'b0;
+        else if (sh_done && !sh_busy)
+            cfg_err_latched <= 1'b0;
+        else if (cfg_err)
+            cfg_err_latched <= 1'b1;
+    end
+
     pin_map u_pin_map(.sh_pins_i(sh_pins),.in_sync_i(in_sync),.out_lvl_i({uio_lat,uo_lat}),.rise_i(rise),.fall_i(fall),
         .shift_active_i(sh_busy && (!sh_cfg[0] || sh_dir)),.sclk_active_i(sh_sclk_active),.dout_active_i(sh_dout_active),.sclk_val_i(sh_sclk),.dout_val_i(sh_dout),.rd_idx_i(pin_rd_idx),
         .sh_drive_mask_o(sh_drive_mask),.sh_drive_val_o(sh_drive_val),.sh_din_o(sh_din),.sh_sclk_in_o(sh_sclk_in),
@@ -90,7 +104,7 @@ module tt_um_protoemu_top #(
         .csr_we_o(csr_we),.csr_addr_o(csr_addr),.csr_wdata_o(csr_wd),.csr_rdata_i(csr_rd),.pin_wr_valid_o(pin_wr_valid),.pin_wr_port_o(pin_wr_port),.pin_wr_op_o(pin_wr_op),.pin_wr_data_o(pin_wr_data),
         .pin_rd_idx_o(pin_rd_idx),.pin_rd_level_i(pin_rd_level),.pin_rd_rise_i(pin_rd_rise),.pin_rd_fall_i(pin_rd_fall),.port_sel_o(port_sel),.port_data_i(port_data),
         .dly_start_o(dly_start),.dly_cycles_o(dly_cycles),.dly_busy_i(dly_busy),.tmr_timeout_i(tmr_timeout),.sh_start_o(sh_start),.sh_abort_o(sh_abort),.sh_dir_o(sh_dir),.sh_msb_o(sh_msb),
-        .sh_width_o(sh_width),.sh_tx_data_o(sh_tx),.sh_rx_data_i(sh_rx),.sh_busy_i(sh_busy),.sh_done_i(sh_done),.sh_error_i(sh_error|cfg_err),.ev_illegal_o(ev_illegal),.ev_timeout_o(ev_timeout));
+        .sh_width_o(sh_width),.sh_tx_data_o(sh_tx),.sh_rx_data_i(sh_rx),.sh_busy_i(sh_busy),.sh_done_i(sh_done),.sh_error_i(shift_error),.ev_illegal_o(ev_illegal),.ev_timeout_o(ev_timeout));
     assign port_data = (port_sel==0) ? {8'h00,in_sync[7:0]} : (port_sel==1) ? {8'h00,in_sync[15:8]} : {uio_lat,uo_lat};
     assign uo_out = {(!cs_active ? io_busy : loader_miso),uo_pin[6:0]};
     assign uio_out = uio_pin;
