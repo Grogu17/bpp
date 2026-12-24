@@ -33,12 +33,15 @@ module out_latches (
     end
     always @(posedge clk_i or negedge rst_n_i) begin
         if (!rst_n_i) begin uo_lat_o<=0; uio_lat_o<=0; dir_lat_o<=0; end
-        else if (wr_valid_i && wr_port_i != 2'd3) begin
-            case (wr_port_i)
-                2'd0: for (k=0;k<8;k=k+1) if (grant_mask_i[k]) uo_lat_o[k] <= next_value[k];
-                2'd1: for (k=0;k<8;k=k+1) if (grant_mask_i[k+8]) uio_lat_o[k] <= next_value[k];
-                2'd2: for (k=0;k<8;k=k+1) if (grant_mask_i[k+8]) dir_lat_o[k] <= next_value[k];
-            endcase
+        else begin
+            if (wr_valid_i && wr_port_i != 2'd3) begin
+                case (wr_port_i)
+                    2'd0: for (k=0;k<8;k=k+1) if (grant_mask_i[k]) uo_lat_o[k] <= next_value[k];
+                    2'd1: for (k=0;k<8;k=k+1) if (grant_mask_i[k+8]) uio_lat_o[k] <= next_value[k];
+                    2'd2: for (k=0;k<8;k=k+1) if (grant_mask_i[k+8]) dir_lat_o[k] <= next_value[k];
+                endcase
+            end
+
         end
     end
 endmodule

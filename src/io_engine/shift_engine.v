@@ -55,7 +55,10 @@ module shift_engine (
                 if (din_prev && !din_i) begin
                     state<=ASYNC_START; phase<=0; tick_restart_o<=1;
                 end
-            end else if (tick_i && busy_o) begin
+            end else if (state==IDLE && sclk_active_o) begin
+                // Release SCLK one system clock after restoring its idle polarity.
+                sclk_active_o<=0;
+            end else if (tick_i && busy_o && !tick_restart_o) begin
                 // Stretching holds the complete SPI phase while the external clock is low.
                 if (!(stretch_en_i && !mode_i && sclk_o && !sclk_in_i)) begin
                     case (state)
@@ -66,14 +69,18 @@ module shift_engine (
                                 rx_shift<=rx_shifted;
                             end else begin
                                 tx_shift<=tx_shifted;
-                                dout_o<=msb_first_i ? tx_shift[15] : tx_shift[0];
+                                dout_o<=cpha_i
+                                    ? (msb_first_i ? tx_shift[15] : tx_shift[0])
+                                    : (msb_first_i ? tx_shifted[15] : tx_shifted[0]);
                             end
                             if (phase==0) phase<=1;
                             else begin
                                 phase<=0;
                                 if (bits_left<=1) begin
                                     state<=IDLE; busy_o<=0; done_o<=1;
-                                    sclk_o<=cpol_i; sclk_active_o<=0; dout_active_o<=0;
+                                    // Keep SCLK ownership while the final idle level
+                                    // propagates to the physical output pin.
+                                    sclk_o<=cpol_i; dout_active_o<=0;
                                 end else bits_left<=bits_left-1'b1;
                             end
                         end

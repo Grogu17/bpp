@@ -2,6 +2,7 @@
 module pin_map (
     input wire [14:0] sh_pins_i,
     input wire [15:0] in_sync_i, input wire [15:0] out_lvl_i,
+    input wire [7:0] dir_lat_i,
     input wire [15:0] rise_i, input wire [15:0] fall_i,
     input wire shift_active_i, input wire sclk_active_i, input wire dout_active_i,
     input wire sclk_val_i, input wire dout_val_i,
@@ -37,7 +38,10 @@ module pin_map (
         end
         if (shift_active_i) begin
             if (din_pin <= 7) sh_din_o = in_sync_i[din_pin];
-            else if (din_pin >= 16 && din_pin <= 23) sh_din_o = in_sync_i[din_pin-8];
+            else if (din_pin >= 16 && din_pin <= 23) begin
+                sh_din_o = in_sync_i[din_pin-8];
+                if (dir_lat_i[din_pin-16]) cfg_err_o = 1'b1;
+            end
             else cfg_err_o = 1'b1;
         end
         if (sclk_active_i) begin

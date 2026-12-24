@@ -287,54 +287,87 @@ async def test_spi_unknown_command(dut):
 
 @cocotb.test()
 async def test_spi_out_of_range_address(dut):
-    """Verify out-of-range writes are rejected without corrupting memory."""
+    """Verify SPI memory boundaries, rejection, and protection against address wraparound."""
 
-    dut._log.info("Starting out-of-range address test")
+    dut._log.info("Starting SPI memory-boundary campaign")
 
     clock = Clock(dut.clk, 20, unit="ns")
     cocotb.start_soon(clock.start())
-
     await reset_dut(dut)
 
-    valid_address = 0x2A
-    original_data = 0xBEEF
+    valid_words = {
+        0x00: 0x1357,
+        0x2A: 0xBEEF,
+        0xFF: 0xB72D,
+    }
 
-    # First, write known data to a valid address.
-    await spi_frame(
-        dut,
-        make_frame(cmd=0x01, addr=valid_address, data=original_data)
-    )
+    # Initialise three valid locations, including address zero and the
+    # final valid address. Distinct values help expose address aliasing.
+    for address, data in valid_words.items():
+        await spi_frame(
+            dut,
+            make_frame(cmd=0x01, addr=address, data=data)
+        )
 
-    # Attempt a write outside the 256-word memory range.
-    await spi_frame(
-        dut,
-        make_frame(cmd=0x01, addr=0x0100, data=0x1234)
-    )
+    # Invalid writes must be rejected. In particular, 0x0100 must not
+    # truncate to 0x00, and 0xFFFF must not wrap into valid memory.
+    for invalid_address in (0x0100, 0xFFFF):
+        await spi_frame(
+            dut,
+            make_frame(
+                cmd=0x01,
+                addr=invalid_address,
+                data=0xA000 | (invalid_address & 0x0FFF)
+            )
+        )
 
-    # Read the rejection status.
-    response = await spi_frame(dut, make_frame(cmd=0x00))
-    status = response_status(response)
+        response = await spi_frame(dut, make_frame(cmd=0x00))
+        status = response_status(response)
 
-    assert ((status >> 1) & 1) == 1, (
-        f"Expected REJECT=1 for address 0x0100, "
-        f"received status 0x{status:02X}"
-    )
+        assert ((status >> 1) & 1) == 1, (
+            f"Expected REJECT=1 for write address 0x{invalid_address:04X}, "
+            f"received status 0x{status:02X}"
+        )
 
-    # Read back the original valid address.
-    await spi_frame(
-        dut,
-        make_frame(cmd=0x03, addr=valid_address)
-    )
+    # Invalid reads must also be rejected rather than silently reading
+    # a truncated or wrapped address.
+    for invalid_address in (0x0100, 0xFFFF):
+        await spi_frame(
+            dut,
+            make_frame(cmd=0x03, addr=invalid_address)
+        )
 
-    response = await spi_frame(dut, make_frame(cmd=0x00))
-    received_data = response & 0xFFFF
+        response = await spi_frame(dut, make_frame(cmd=0x00))
+        status = response_status(response)
 
-    assert received_data == original_data, (
-        f"Memory corruption: expected 0x{original_data:04X}, "
-        f"received 0x{received_data:04X}"
-    )
+        assert ((status >> 1) & 1) == 1, (
+            f"Expected REJECT=1 for read address 0x{invalid_address:04X}, "
+            f"received status 0x{status:02X}"
+        )
 
-    dut._log.info("Out-of-range address test PASSED")   
+    # Read back every valid location. This detects corruption caused by
+    # invalid writes wrapping around to a valid 8-bit memory address.
+    for address, expected_data in valid_words.items():
+        await spi_frame(
+            dut,
+            make_frame(cmd=0x03, addr=address)
+        )
+
+        response = await spi_frame(dut, make_frame(cmd=0x00))
+        received_data = response & 0xFFFF
+        status = response_status(response)
+
+        assert ((status >> 1) & 1) == 0, (
+            f"Valid read at 0x{address:02X} was unexpectedly rejected; "
+            f"status 0x{status:02X}"
+        )
+        assert received_data == expected_data, (
+            f"Memory mismatch at 0x{address:02X}: "
+            f"expected 0x{expected_data:04X}, "
+            f"received 0x{received_data:04X}"
+        )
+
+    dut._log.info("SPI memory-boundary campaign PASSED")
 
 @cocotb.test()
 async def test_spi_write_cpu_rejected(dut):
@@ -1888,7 +1921,7 @@ async def test_spi_complete_response_alignment(dut):
 
 @cocotb.test()
 async def test_spi_last_valid_memory_address(dut):
-    """Verify that the final valid 8-bit instruction address works."""
+    """Verify address 0xFF is accepted and returns the correct data."""
 
     clock = Clock(dut.clk, 20, unit="ns")
     cocotb.start_soon(clock.start())
@@ -1897,15 +1930,37 @@ async def test_spi_last_valid_memory_address(dut):
     address = 0xFF
     expected_data = 0xB72D
 
+    # Write to the final valid memory address.
     await spi_frame(dut, make_frame(0x01, address, expected_data))
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+
+    assert ((status >> 1) & 1) == 0, (
+        f"Valid write to 0xFF was rejected: status 0x{status:02X}"
+    )
+    assert (status & 1) == 0, (
+        f"Frame error during valid write to 0xFF: status 0x{status:02X}"
+    )
+
+    # Read back the final valid memory address.
     await spi_frame(dut, make_frame(0x03, address, 0))
     response = await spi_frame(dut, make_frame(0x00))
 
     received_data = response & 0xFFFF
+    status = response_status(response)
+
+    assert ((status >> 1) & 1) == 0, (
+        f"Valid read from 0xFF was rejected: status 0x{status:02X}"
+    )
+    assert (status & 1) == 0, (
+        f"Frame error during valid read from 0xFF: status 0x{status:02X}"
+    )
     assert received_data == expected_data, (
         f"Address 0xFF: expected 0x{expected_data:04X}, "
         f"received 0x{received_data:04X}"
     )
+
+    dut._log.info("Last valid memory address test PASSED")
 
 
 @cocotb.test()
@@ -2256,4 +2311,330 @@ async def test_spi_loaded_reserved_pin_write_blocked(dut):
     dut._log.info(
         "PIN OWNERSHIP PASS: P15 protected; sticky conflict "
         "recorded and successfully read through CSR."
+    )
+
+
+@cocotb.test()
+async def test_divider_restart_does_not_interrupt_active_delay(dut):
+    """Verify divider restart does not alter an active DELAY."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+    await reset_dut(dut)
+
+    timing = dut.user_project.u_timing
+
+    inputs = {
+        "div_i": timing.div_i,
+        "tick_restart_i": timing.tick_restart_i,
+        "delay_start_i": timing.delay_start_i,
+        "delay_cycles_i": timing.delay_cycles_i,
+    }
+
+    def drive(**values):
+        for name, value in values.items():
+            inputs[name].value = Force(value)
+
+    async def tick():
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    drive(
+        div_i=100,
+        tick_restart_i=0,
+        delay_start_i=1,
+        delay_cycles_i=4,
+    )
+    await tick()
+    assert int(timing.delay_busy_o.value) == 1
+
+    # Allow one DELAY cycle to elapse.
+    drive(delay_start_i=0)
+    await tick()
+    assert int(timing.delay_busy_o.value) == 1
+
+    # Restart the divider while DELAY is still active.
+    drive(tick_restart_i=1)
+    await tick()
+    assert int(timing.tick_o.value) == 0
+    assert int(timing.delay_busy_o.value) == 1, (
+        "Divider restart incorrectly interrupted active DELAY"
+    )
+
+    # The DELAY must continue counting down normally.
+    drive(tick_restart_i=0)
+
+    await tick()
+    assert int(timing.delay_busy_o.value) == 1, (
+        "DELAY completed one cycle too early after divider restart"
+    )
+
+    await tick()
+    assert int(timing.delay_busy_o.value) == 0, (
+        "DELAY did not complete after its remaining cycles"
+    )
+
+    for signal in inputs.values():
+        signal.value = Release()
+
+    dut._log.info(
+        "Divider restart during active DELAY verification PASSED"
+    )
+
+
+@cocotb.test()
+async def test_write_after_commit_invalidates_program(dut):
+    """A WRITE_IO after COMMIT must invalidate the committed program."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+    await reset_dut(dut)
+
+    # Write an instruction, then commit the I/O program.
+    await spi_frame(dut, make_frame(cmd=0x01, addr=0x00, data=0x0100))
+    await spi_frame(dut, make_frame(cmd=0x04, data=0x0001))
+
+    response = await spi_frame(dut, make_frame(cmd=0x00))
+    status = response_status(response)
+
+    assert (status >> 7) & 1 == 1, (
+        f"Program should be valid after COMMIT: status=0x{status:02X}"
+    )
+
+    # Modify instruction memory after COMMIT.
+    await spi_frame(dut, make_frame(cmd=0x01, addr=0x00, data=0x0000))
+
+    response = await spi_frame(dut, make_frame(cmd=0x00))
+    status = response_status(response)
+
+    assert (status >> 7) & 1 == 0, (
+        f"WRITE_IO should invalidate the committed program: "
+        f"status=0x{status:02X}"
+    )
+
+    # START must now be rejected.
+    await spi_frame(dut, make_frame(cmd=0x05))
+
+    response = await spi_frame(dut, make_frame(cmd=0x00))
+    status = response_status(response)
+
+    assert (status >> 1) & 1 == 1, (
+        f"START should be rejected after program modification: "
+        f"status=0x{status:02X}"
+    )
+    assert (status >> 5) & 1 == 0, (
+        f"Execution must remain inactive after rejected START: "
+        f"status=0x{status:02X}"
+    )
+
+    # A fresh COMMIT should restore program validity.
+    await spi_frame(dut, make_frame(cmd=0x04, data=0x0001))
+
+    response = await spi_frame(dut, make_frame(cmd=0x00))
+    status = response_status(response)
+
+    assert (status >> 7) & 1 == 1, (
+        f"Fresh COMMIT should restore program validity: "
+        f"status=0x{status:02X}"
+    )
+
+    dut._log.info("WRITE AFTER COMMIT INVALIDATION TEST PASSED")
+
+
+@cocotb.test()
+async def test_stop_during_pending_instruction_fetch(dut):
+    """STOP must cancel a fetch whose instruction-memory response is stalled."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+    await reset_dut(dut)
+
+    # Two MOVI instructions create observable register-file side effects.
+    program = [
+        (0x00, 0x125A),  # MOVI R1, 0x5A
+        (0x01, 0x14A5),  # MOVI R2, 0xA5
+        (0x02, 0x0100),  # HALT
+    ]
+    for address, instruction in program:
+        await spi_frame(dut, make_frame(cmd=0x01, addr=address, data=instruction))
+
+    await spi_frame(dut, make_frame(cmd=0x04, data=0x0001))
+
+    core = dut.user_project.u_core
+    imem_rvalid = dut.user_project.imem_rvalid
+    registers = dut.user_project.u_regs.regs
+
+    # Withhold the instruction-memory response.
+    imem_rvalid.value = Force(0)
+
+    writes = []
+    monitor_active = True
+
+    async def monitor_register_writes():
+        while monitor_active:
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+            if int(core.rf_we_o.value):
+                writes.append((
+                    int(core.rf_waddr_o.value),
+                    int(core.rf_wdata_o.value),
+                ))
+
+    cocotb.start_soon(monitor_register_writes())
+
+    # START, then confirm that the first fetch remains pending.
+    await spi_frame(dut, make_frame(cmd=0x05))
+    await ClockCycles(dut.clk, 3)
+
+    assert int(core.busy_o.value) == 1, "Core did not enter execution after START"
+    assert int(core.state.value) == 0, "Core should remain in ST_FETCH"
+    assert int(core.fetch_pending.value) == 1, "Instruction fetch was not left pending"
+    assert int(core.imem_en_o.value) == 0, "Fetch request should be a one-cycle pulse"
+    assert writes == [], f"Register side effect occurred before fetch response: {writes}"
+
+    # STOP while the first instruction response is still withheld.
+    await spi_frame(dut, make_frame(cmd=0x06))
+    await ClockCycles(dut.clk, 12)
+
+    assert int(core.busy_o.value) == 0, "STOP did not clear core busy"
+    assert int(core.fetch_pending.value) == 0, "STOP did not cancel pending fetch state"
+    assert int(core.imem_en_o.value) == 0, "STOP left instruction-memory enable asserted"
+    assert writes == [], f"Instruction executed while STOP was aborting fetch: {writes}"
+
+    # Releasing the response must not resurrect the cancelled fetch.
+    imem_rvalid.value = Release()
+    await ClockCycles(dut.clk, 12)
+
+    monitor_active = False
+    await ClockCycles(dut.clk, 2)
+
+    assert writes == [], f"Cancelled instruction executed after response release: {writes}"
+    assert int(registers[1].value) == 0, "R1 changed after STOP cancelled the pending fetch"
+    assert int(registers[2].value) == 0, "R2 changed after STOP cancelled the pending fetch"
+    assert int(core.busy_o.value) == 0, "Core restarted after pending-fetch STOP"
+
+    response = await spi_frame(dut, make_frame(cmd=0x00))
+    status = response_status(response)
+    assert ((status >> 5) & 1) == 0, (
+        f"Execution mode remained active after pending-fetch STOP: status=0x{status:02X}"
+    )
+
+    dut._log.info("STOP DURING PENDING INSTRUCTION FETCH TEST PASSED")
+
+
+@cocotb.test()
+async def test_loader_memory_integrity_across_run_stop_reset(dut):
+    """Verify instruction memory protection, reload and RESET retention."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+    await reset_dut(dut)
+
+    address = 0x20
+    original_data = 0xA5C3
+    blocked_data = 0xC33C
+    replacement_data = 0x5AA5
+
+    async def write_memory(addr, data):
+        await spi_frame(dut, make_frame(0x01, addr, data))
+
+    async def read_memory(addr):
+        await spi_frame(dut, make_frame(0x03, addr, 0))
+        response = await spi_frame(dut, make_frame(0x00))
+        status = response_status(response)
+
+        assert (status & 0x03) == 0, (
+            f"READ_IO failed at address 0x{addr:02X}: "
+            f"status=0x{status:02X}"
+        )
+        return response & 0xFFFF
+
+    # Establish known instruction-memory contents.
+    await write_memory(0x00, 0x0100)  # HALT
+    await write_memory(address, original_data)
+
+    assert await read_memory(address) == original_data
+
+    # Commit and start execution. HALT at address zero keeps the
+    # program safe while the controller remains in RUN mode.
+    await spi_frame(dut, make_frame(0x04, data=0x0001))
+    await spi_frame(dut, make_frame(0x05))
+
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+
+    assert (status >> 5) & 1 == 1, (
+        f"Execution did not enter RUN: status=0x{status:02X}"
+    )
+
+    # Attempt to overwrite memory during RUN.
+    await write_memory(address, blocked_data)
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+
+    assert (status >> 1) & 1 == 1, (
+        f"WRITE_IO during RUN was not rejected: status=0x{status:02X}"
+    )
+    assert (status >> 5) & 1 == 1, (
+        f"Rejected write unexpectedly left RUN: status=0x{status:02X}"
+    )
+
+    # STOP and verify the blocked write did not alter memory.
+    await spi_frame(dut, make_frame(0x06))
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+
+    assert (status >> 5) & 1 == 0, (
+        f"STOP failed to return to LOAD: status=0x{status:02X}"
+    )
+
+    received = await read_memory(address)
+    assert received == original_data, (
+        f"RUN write protection failed: expected 0x{original_data:04X}, "
+        f"received 0x{received:04X}"
+    )
+
+    # A legitimate LOAD-mode write must replace the old contents.
+    await write_memory(address, replacement_data)
+    received = await read_memory(address)
+
+    assert received == replacement_data, (
+        f"LOAD-mode reload failed: expected 0x{replacement_data:04X}, "
+        f"received 0x{received:04X}"
+    )
+
+    # RESET in LOAD must invalidate the program without erasing memory.
+    await spi_frame(dut, make_frame(0x04, data=0x0001))
+    await spi_frame(dut, make_frame(0x07))
+
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+
+    assert (status >> 7) & 1 == 0, (
+        f"RESET did not invalidate program: status=0x{status:02X}"
+    )
+    assert (status >> 5) & 1 == 0, (
+        f"Execution unexpectedly active after RESET: status=0x{status:02X}"
+    )
+
+    received = await read_memory(address)
+    assert received == replacement_data, (
+        f"RESET unexpectedly erased or changed memory: "
+        f"expected 0x{replacement_data:04X}, received 0x{received:04X}"
+    )
+
+    # Recommit and verify that execution can start again.
+    await spi_frame(dut, make_frame(0x04, data=0x0001))
+    await spi_frame(dut, make_frame(0x05))
+
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+
+    assert (status >> 7) & 1 == 1, (
+        f"Recommit failed after RESET: status=0x{status:02X}"
+    )
+    assert (status >> 5) & 1 == 1, (
+        f"Execution failed to restart after recommit: status=0x{status:02X}"
+    )
+
+    await spi_frame(dut, make_frame(0x06))
+
+    dut._log.info(
+        "LOADER MEMORY INTEGRITY ACROSS RUN/STOP/RESET TEST PASSED"
     )

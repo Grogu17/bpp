@@ -84,7 +84,7 @@ module tt_um_protoemu_top #(
             cfg_err_latched <= 1'b1;
     end
 
-    pin_map u_pin_map(.sh_pins_i(sh_pins),.in_sync_i(in_sync),.out_lvl_i({uio_lat,uo_lat}),.rise_i(rise),.fall_i(fall),
+    pin_map u_pin_map(.sh_pins_i(sh_pins),.in_sync_i(in_sync),.out_lvl_i({uio_lat,uo_lat}),.dir_lat_i(dir_lat),.rise_i(rise),.fall_i(fall),
         .shift_active_i(sh_busy && (!sh_cfg[0] || sh_dir)),.sclk_active_i(sh_sclk_active),.dout_active_i(sh_dout_active),.sclk_val_i(sh_sclk),.dout_val_i(sh_dout),.rd_idx_i(pin_rd_idx),
         .sh_drive_mask_o(sh_drive_mask),.sh_drive_val_o(sh_drive_val),.sh_din_o(sh_din),.sh_sclk_in_o(sh_sclk_in),
         .rd_level_o(pin_rd_level),.rd_rise_o(pin_rd_rise),.rd_fall_o(pin_rd_fall),.cfg_err_o(cfg_err));

@@ -88,12 +88,15 @@ module io_core #(
                             imem_addr_o<=pc[ADDR_W-1:0];
                             fetch_pending<=1;
                         end
-                        else if(imem_rvalid_i) begin
-                        // Accept the response to the pending request exactly once.
-                            ir<=instr_i;
-                            state<=ST_EXEC;
+                        else if(fetch_pending) begin
+                            // Keep the request pending, but pulse memory enable only once.
                             imem_en_o<=0;
-                            fetch_pending<=0;
+                            if(imem_rvalid_i) begin
+                                // Accept the response to the pending request exactly once.
+                                ir<=instr_i;
+                                state<=ST_EXEC;
+                                fetch_pending<=0;
+                            end
                         end
                     end
                     ST_EXEC: begin

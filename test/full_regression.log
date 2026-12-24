@@ -1,0 +1,910 @@
+rm -f results.xml
+mkdir -p sim_build/rtl
+/usr/bin/iverilog -o sim_build/rtl/sim.vvp -s tb -g2012 -I/home/sanjana-adhikari/bpp/test/../src -f sim_build/rtl/cmds.f  /home/sanjana-adhikari/bpp/test/../src/common/reset_sync.v /home/sanjana-adhikari/bpp/test/../src/loader/io_imem.v /home/sanjana-adhikari/bpp/test/../src/loader/spi_loader.v /home/sanjana-adhikari/bpp/test/../src/loader/load_exec_ctrl.v /home/sanjana-adhikari/bpp/test/../src/io_engine/io_regs.v /home/sanjana-adhikari/bpp/test/../src/io_engine/io_csr.v /home/sanjana-adhikari/bpp/test/../src/io_engine/shift_engine.v /home/sanjana-adhikari/bpp/test/../src/io_engine/io_core.v /home/sanjana-adhikari/bpp/test/../src/pin_controller/in_sync_edge.v /home/sanjana-adhikari/bpp/test/../src/pin_controller/pin_ownership.v /home/sanjana-adhikari/bpp/test/../src/pin_controller/out_latches.v /home/sanjana-adhikari/bpp/test/../src/pin_controller/dir_od_ctrl.v /home/sanjana-adhikari/bpp/test/../src/pin_controller/pin_map.v /home/sanjana-adhikari/bpp/test/../src/timing/timer_counter.v /home/sanjana-adhikari/bpp/test/../src/timing/clk_div_delay.v /home/sanjana-adhikari/bpp/test/../src/tt_um_protoemu_top.v /home/sanjana-adhikari/bpp/test/tb.v
+rm -f results.xml
+COCOTB_TEST_MODULES=test,test_major,test_major_serial COCOTB_TESTCASE=  COCOTB_TOPLEVEL=tb TOPLEVEL_LANG=verilog       \
+	 /usr/bin/vvp -m /home/sanjana-adhikari/bpp/.venv/lib/python3.14/site-packages/cocotb/libs/libcocotbvpi_icarus.so   sim_build/rtl/sim.vvp -fst   
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:242  in gpi_load_users                  Loaded entry library: '/usr/lib/x86_64-linux-gnu/libpython3.14.so.1.0'
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:233  in gpi_load_users                  Running entry func 'initialize' from loaded library '/home/sanjana-adhikari/bpp/.venv/lib/python3.14/site-packages/cocotb/simulator.cpython-314-x86_64-linux-gnu.so'
+     -.--ns INFO     pygpi                              ..ib/pygpi/embed.cpp:114  in initialize                      Using Python 3.14.0 interpreter at /home/sanjana-adhikari/bpp/.venv/bin/python
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:74   in gpi_print_registered_impl       GPI: VPI support registered
+     0.00ns INFO     cocotb.initialize                  Seeding Python random module with 1798105716
+     0.00ns INFO     cocotb.initialize                  Initialized cocotb v2.1.0 from /home/sanjana-adhikari/bpp/.venv/lib/python3.14/site-packages/cocotb
+     0.00ns INFO     cocotb.initialize                  Running on Icarus Verilog version 12.0 (stable)
+     0.00ns INFO     cocotb.regression                  Running tests
+     0.00ns INFO     cocotb.regression                  running test.test_reset_and_safe_pin_state (1/140)
+                                                            Verify reset and safe external pin states.
+     0.00ns INFO     cocotb.tb                          Starting reset and safe-pin test
+   380.00ns INFO     cocotb.tb                          Reset and safe-pin test PASSED
+   380.00ns INFO     cocotb.regression                  test.test_reset_and_safe_pin_state passed
+   380.00ns INFO     cocotb.regression                  running test.test_loader_idle_state (2/140)
+                                                            Verify that the design remains idle without a loader command.
+   380.00ns INFO     cocotb.tb                          Starting loader idle test
+   980.00ns INFO     cocotb.tb                          Loader idle test PASSED
+   980.00ns INFO     cocotb.regression                  test.test_loader_idle_state passed
+   980.00ns INFO     cocotb.regression                  running test.test_spi_write_and_readback (3/140)
+                                                            Write an instruction and read it back through SPI.
+   980.00ns INFO     cocotb.tb                          Starting SPI write/readback test
+ 37500.00ns INFO     cocotb.tb                          Readback: expected=0xA65C, received=0xA65C
+ 37500.00ns INFO     cocotb.tb                          SPI write/readback test PASSED
+ 37500.00ns INFO     cocotb.regression                  test.test_spi_write_and_readback passed
+ 37500.00ns INFO     cocotb.regression                  running test.test_spi_invalid_crc (4/140)
+                                                            Verify that a frame with an invalid CRC is rejected.
+ 37500.00ns INFO     cocotb.tb                          Starting invalid CRC test
+ 61980.00ns INFO     cocotb.tb                          Invalid CRC test PASSED
+ 61980.00ns INFO     cocotb.regression                  test.test_spi_invalid_crc passed
+ 61980.00ns INFO     cocotb.regression                  running test.test_spi_unknown_command (5/140)
+                                                            Verify that an unsupported command is rejected.
+ 61980.00ns INFO     cocotb.tb                          Starting unknown-command test
+ 86460.00ns INFO     cocotb.tb                          Unknown command response: status=0x02
+ 86460.00ns INFO     cocotb.tb                          Unknown-command test PASSED
+ 86460.00ns INFO     cocotb.regression                  test.test_spi_unknown_command passed
+ 86460.00ns INFO     cocotb.regression                  running test.test_spi_out_of_range_address (6/140)
+                                                            Verify SPI memory boundaries, rejection, and protection against address wraparound.
+ 86460.01ns INFO     cocotb.tb                          Starting SPI memory-boundary campaign
+291540.01ns INFO     cocotb.tb                          SPI memory-boundary campaign PASSED
+291540.01ns INFO     cocotb.regression                  test.test_spi_out_of_range_address passed
+291540.01ns INFO     cocotb.regression                  running test.test_spi_write_cpu_rejected (7/140)
+                                                            Verify WRITE_CPU is rejected when CPU_PRESENT=0.
+291540.01ns INFO     cocotb.tb                          Starting WRITE_CPU rejection test
+316020.01ns INFO     cocotb.tb                          WRITE_CPU rejection test PASSED
+316020.01ns INFO     cocotb.regression                  test.test_spi_write_cpu_rejected passed
+316020.01ns INFO     cocotb.regression                  running test.test_commit_start_write_protection_stop (8/140)
+                                                            Verify COMMIT, START, write protection and STOP.
+316020.01ns INFO     cocotb.tb                          Starting execution-control test
+340500.01ns INFO     cocotb.tb                          START without COMMIT correctly rejected
+364580.01ns INFO     cocotb.tb                          COMMIT successfully marked I/O program valid
+388660.01ns INFO     cocotb.tb                          START successfully entered execution mode
+412740.01ns INFO     cocotb.tb                          WRITE_IO correctly rejected during execution
+436820.01ns INFO     cocotb.tb                          STOP successfully returned the design to LOAD mode
+436820.01ns INFO     cocotb.tb                          Execution-control test PASSED
+436820.01ns INFO     cocotb.regression                  test.test_commit_start_write_protection_stop passed
+436820.01ns INFO     cocotb.regression                  running test.test_instruction_fetch_exactly_once (9/140)
+                                                            Verify that each instruction is fetched and executed exactly once.
+436820.01ns INFO     cocotb.tb                          Starting instruction fetch test
+497660.01ns INFO     cocotb.tb                          Register writes observed: [(1, 17), (2, 34)]
+497660.01ns INFO     cocotb.tb                          Instruction fetch test PASSED
+497660.01ns INFO     cocotb.regression                  test.test_instruction_fetch_exactly_once passed
+497660.01ns INFO     cocotb.regression                  running test.test_halt_at_final_memory_address (10/140)
+                                                            Verify HALT at address 255 completes without an error.
+497660.01ns INFO     cocotb.tb                          Starting final-address HALT test
+546620.01ns INFO     cocotb.tb                          Final HALT result: done=1, busy=0, error=0
+546620.01ns INFO     cocotb.tb                          Final-address HALT test PASSED
+546620.01ns INFO     cocotb.regression                  test.test_halt_at_final_memory_address passed
+546620.01ns INFO     cocotb.regression                  running test.test_illegal_pin_does_not_write (11/140)
+                                                            Illegal PIN port must stop execution without writing pins.
+546620.01ns INFO     cocotb.tb                          Starting illegal PIN instruction test
+595221.01ns INFO     cocotb.tb                          Illegal PIN result: done=1, busy=0, error=1, pin_write_seen=False
+595221.01ns INFO     cocotb.tb                          Illegal PIN instruction test PASSED
+595221.01ns INFO     cocotb.regression                  test.test_illegal_pin_does_not_write passed
+595221.01ns INFO     cocotb.regression                  running test.test_shift_error_does_not_commit_data (12/140)
+                                                            Failed SHIFT must not overwrite its destination register.
+595221.01ns INFO     cocotb.tb                          Starting SHIFT error-handling test
+656021.01ns INFO     cocotb.tb                          SHIFT failure verified: R1=0x005A, sticky=0x08
+656021.01ns INFO     cocotb.tb                          SHIFT error-handling test PASSED
+656021.01ns INFO     cocotb.regression                  test.test_shift_error_does_not_commit_data passed
+656021.01ns INFO     cocotb.regression                  running test.test_csr_event_priority_over_clear (13/140)
+                                                            A simultaneous hardware event and software clear must set the sticky bit.
+656421.01ns INFO     cocotb.tb                          Starting CSR event-priority test
+656462.01ns INFO     cocotb.tb                          Event bit 0: simultaneous clear correctly lost; sticky=0x1
+656482.01ns INFO     cocotb.tb                          Event bit 0: normal software clear passed; sticky=0x0
+656502.01ns INFO     cocotb.tb                          Event bit 1: simultaneous clear correctly lost; sticky=0x2
+656522.01ns INFO     cocotb.tb                          Event bit 1: normal software clear passed; sticky=0x0
+656542.01ns INFO     cocotb.tb                          Event bit 2: simultaneous clear correctly lost; sticky=0x4
+656562.01ns INFO     cocotb.tb                          Event bit 2: normal software clear passed; sticky=0x0
+656582.01ns INFO     cocotb.tb                          Event bit 3: simultaneous clear correctly lost; sticky=0x8
+656602.01ns INFO     cocotb.tb                          Event bit 3: normal software clear passed; sticky=0x0
+656602.01ns INFO     cocotb.tb                          CSR event-priority test PASSED
+656602.01ns INFO     cocotb.regression                  test.test_csr_event_priority_over_clear passed
+656602.01ns INFO     cocotb.regression                  running test.test_timer_counter_behaviour (14/140)
+                                                            Verify timer counting, priority, timeout and periodic operation.
+657363.01ns INFO     cocotb.tb                          Timer counter verification PASSED
+657363.01ns INFO     cocotb.regression                  test.test_timer_counter_behaviour passed
+657363.01ns INFO     cocotb.regression                  running test.test_clock_divider_and_delay (15/140)
+                                                            Verify divider interval, restart, pulse width and delay timing.
+658184.01ns INFO     cocotb.tb                          Clock divider and delay verification PASSED
+658184.01ns INFO     cocotb.regression                  test.test_clock_divider_and_delay passed
+658184.01ns INFO     cocotb.regression                  running test.test_pin_controller_behaviour (16/140)
+                                                            Verify pin mapping, ownership, output operations and OD safety.
+658728.02ns INFO     cocotb.tb                          Pin controller verification PASSED
+658728.02ns INFO     cocotb.regression                  test.test_pin_controller_behaviour passed
+658728.02ns INFO     cocotb.regression                  running test.test_alu_instruction_group (17/140)
+                                                            Verify all eight ALU operations and MOVI.
+816688.02ns INFO     cocotb.tb                          ALU writes verified: [(1, 18), (2, 3), (1, 21), (1, 18), (1, 2), (1, 3), (1, 0), (1, 6), (1, 1), (1, 3)]
+816688.02ns INFO     cocotb.tb                          ALU instruction group PASSED
+816688.02ns INFO     cocotb.regression                  test.test_alu_instruction_group passed
+816688.02ns INFO     cocotb.regression                  running test.test_addi_signed_immediate (18/140)
+                                                            Verify ADDI with positive, negative and boundary immediates.
+926488.02ns INFO     cocotb.tb                          ADDI writes verified: [(1, 10), (1, 15), (1, 12), (1, 65528), (1, 119), (1, 65527)]
+926488.02ns INFO     cocotb.tb                          ADDI signed immediate test PASSED
+926488.02ns INFO     cocotb.regression                  test.test_addi_signed_immediate passed
+926488.02ns INFO     cocotb.regression                  running test.test_jmp_call_ret (19/140)
+                                                            Verify JMP, CALL and RET control flow.
+1085408.02ns INFO     cocotb.tb                          JMP, CALL and RET test PASSED
+1085408.02ns INFO     cocotb.regression                  test.test_jmp_call_ret passed
+1085408.02ns INFO     cocotb.regression                  running test.test_conditional_branches (20/140)
+                                                            Verify BZ, BNZ and DJNZ, including taken and not-taken cases.
+1304928.02ns INFO     cocotb.tb                          BZ, BNZ and DJNZ verified
+1304928.02ns INFO     cocotb.tb                          Conditional branch test PASSED
+1304928.02ns INFO     cocotb.regression                  test.test_conditional_branches passed
+1304928.02ns INFO     cocotb.regression                  running test.test_spi_short_frame_rejected_without_write (21/140)
+                                                            A 40-bit frame must be rejected without modifying instruction memory.
+1363608.02ns INFO     cocotb.regression                  test.test_spi_short_frame_rejected_without_write passed
+1363608.02ns INFO     cocotb.regression                  running test.test_spi_overlong_frame_rejected_without_write (22/140)
+                                                            A 49-bit frame must be rejected without modifying instruction memory.
+1424448.02ns INFO     cocotb.regression                  test.test_spi_overlong_frame_rejected_without_write passed
+1424448.02ns INFO     cocotb.regression                  running test.test_reset_command_clears_program_validity (23/140)
+                                                            RESET must stop execution and invalidate the committed program.
+1521168.02ns INFO     cocotb.regression                  test.test_reset_command_clears_program_validity passed
+1521168.02ns INFO     cocotb.regression                  running test.test_spi_complete_response_alignment (24/140)
+                                                            Verify all 24 response bits: status, rejection and read data.
+1593808.02ns INFO     cocotb.regression                  test.test_spi_complete_response_alignment passed
+1593808.02ns INFO     cocotb.regression                  running test.test_spi_last_valid_memory_address (25/140)
+                                                            Verify address 0xFF is accepted and returns the correct data.
+1642368.02ns INFO     cocotb.tb                          Last valid memory address test PASSED
+1642368.02ns INFO     cocotb.regression                  test.test_spi_last_valid_memory_address passed
+1642368.02ns INFO     cocotb.regression                  running test.test_spi_read_command_rejected_during_run (26/140)
+                                                            Verify READ_IO is rejected during RUN, while NOP and STOP work.
+1715008.02ns INFO     cocotb.regression                  test.test_spi_read_command_rejected_during_run passed
+1715008.02ns INFO     cocotb.regression                  running test.test_spi_reset_invalidates_program_while_in_load (27/140)
+                                                            RESET in LOAD must invalidate a previously committed program.
+1787648.03ns INFO     cocotb.regression                  test.test_spi_reset_invalidates_program_while_in_load passed
+1787648.03ns INFO     cocotb.regression                  running test.test_repeated_commit_start_stop_cycles (28/140)
+                                                            Stress repeated LOAD/RUN transitions through the SPI loader.
+2510448.03ns INFO     cocotb.tb                          Successfully completed 10 COMMIT/START/STOP cycles.
+2510448.03ns INFO     cocotb.regression                  test.test_repeated_commit_start_stop_cycles passed
+2510448.03ns INFO     cocotb.regression                  running test.test_repeated_reset_during_run (29/140)
+                                                            Stress RESET during RUN and verify program invalidation.
+3474048.03ns INFO     cocotb.tb                          Successfully completed 10 RESET-during-RUN cycles.
+3474048.03ns INFO     cocotb.regression                  test.test_repeated_reset_during_run passed
+3474048.03ns INFO     cocotb.regression                  running test.test_spi_loaded_program_executes_to_halt (30/140)
+                                                            Load HALT through SPI and verify actual I/O-engine execution.
+3534648.03ns INFO     cocotb.tb                          SPI-loaded HALT program executed successfully.
+3534648.03ns INFO     cocotb.regression                  test.test_spi_loaded_program_executes_to_halt passed
+3534648.03ns INFO     cocotb.regression                  running test.test_spi_loaded_program_drives_uo_output (31/140)
+                                                            Load a program through SPI and verify a physical output pin.
+3607288.03ns INFO     cocotb.tb                          SPI-loaded program successfully drove uo_out[3] HIGH.
+3607288.03ns INFO     cocotb.regression                  test.test_spi_loaded_program_drives_uo_output passed
+3607288.03ns INFO     cocotb.regression                  running test.test_spi_loaded_reserved_pin_write_blocked (32/140)
+                                                            Verify integrated ownership protection for reserved pin P15.
+3691968.03ns INFO     cocotb.tb                          PIN OWNERSHIP PASS: P15 protected; sticky conflict recorded and successfully read through CSR.
+3691968.03ns INFO     cocotb.regression                  test.test_spi_loaded_reserved_pin_write_blocked passed
+3691968.03ns INFO     cocotb.regression                  running test.test_divider_restart_does_not_interrupt_active_delay (33/140)
+                                                            Verify divider restart does not alter an active DELAY.
+3692469.03ns INFO     cocotb.tb                          Divider restart during active DELAY verification PASSED
+3692469.03ns INFO     cocotb.regression                  test.test_divider_restart_does_not_interrupt_active_delay passed
+3692469.03ns INFO     cocotb.regression                  running test.test_write_after_commit_invalidates_program (34/140)
+                                                            A WRITE_IO after COMMIT must invalidate the committed program.
+3801229.03ns INFO     cocotb.tb                          WRITE AFTER COMMIT INVALIDATION TEST PASSED
+3801229.03ns INFO     cocotb.regression                  test.test_write_after_commit_invalidates_program passed
+3801229.03ns INFO     cocotb.regression                  running test.test_stop_during_pending_instruction_fetch (35/140)
+                                                            STOP must cancel a fetch whose instruction-memory response is stalled.
+3886489.03ns INFO     cocotb.tb                          STOP DURING PENDING INSTRUCTION FETCH TEST PASSED
+3886489.03ns INFO     cocotb.regression                  test.test_stop_during_pending_instruction_fetch passed
+3886489.03ns INFO     cocotb.regression                  running test.test_loader_memory_integrity_across_run_stop_reset (36/140)
+                                                            Verify instruction memory protection, reload and RESET retention.
+4187889.04ns INFO     cocotb.tb                          LOADER MEMORY INTEGRITY ACROSS RUN/STOP/RESET TEST PASSED
+4187889.04ns INFO     cocotb.regression                  test.test_loader_memory_integrity_across_run_stop_reset passed
+4187889.04ns INFO     cocotb.regression                  running test_major.test_major_cpu_io_csr_wait_bpin (37/140)
+                                                            Exercise IN, CSR, WAIT and BPIN through the integrated design.
+4297589.04ns INFO     cocotb.tb                          IN/CSR/WAIT integration campaign PASSED
+4370869.04ns INFO     cocotb.tb                          BPIN control-flow campaign PASSED
+4370869.04ns INFO     cocotb.regression                  test_major.test_major_cpu_io_csr_wait_bpin passed
+4370869.04ns INFO     cocotb.regression                  running test_major.test_randomized_alu_reference_campaign (38/140)
+                                                            Compare a deterministic random ALU program with a Python model.
+5087569.04ns INFO     cocotb.tb                          Random ALU campaign PASSED: 48 operations, all eight registers matched.
+5087569.04ns INFO     cocotb.regression                  test_major.test_randomized_alu_reference_campaign passed
+5087569.04ns INFO     cocotb.regression                  running test_major.test_major_illegal_instruction_campaign (39/140)
+                                                            Verify representative illegal instructions fail safely.
+9693569.04ns INFO     cocotb.tb                          Illegal-instruction campaign PASSED: 94 malformed instruction encodings.
+9693569.04ns INFO     cocotb.regression                  test_major.test_major_illegal_instruction_campaign passed
+9693569.04ns INFO     cocotb.regression                  running test_major.test_major_csr_readback_and_reserved_addresses (40/140)
+                                                            Verify writable CSR readback, coercion, VERSION and reserved addresses.
+10119349.04ns INFO     cocotb.tb                          CSR campaign PASSED: six writable CSR readbacks, SH_DIV zero coercion, reserved address and VERSION.
+10119349.04ns INFO     cocotb.regression                  test_major.test_major_csr_readback_and_reserved_addresses passed
+10119349.04ns INFO     cocotb.regression                  running test_major.test_major_csr_reset_defaults (41/140)
+                                                            Verify programmed CSR values return to defaults after hardware reset.
+10545129.04ns INFO     cocotb.tb                          CSR RESET PASS: all eight readable CSR defaults verified.
+10545129.04ns INFO     cocotb.regression                  test_major.test_major_csr_reset_defaults passed
+10545129.04ns INFO     cocotb.regression                  running test_major.test_major_illegal_error_reset_and_recovery (42/140)
+                                                            Verify illegal termination, hardware reset, and fresh execution.
+10728269.04ns INFO     cocotb.tb                          ERROR RECOVERY PASS: illegal termination, complete GPR/CPU reset, and successful fresh execution verified.
+10728269.04ns INFO     cocotb.regression                  test_major.test_major_illegal_error_reset_and_recovery passed
+10728269.04ns INFO     cocotb.regression                  running test_major.test_major_cpu_reset_during_delay_wait (43/140)
+                                                            Verify hardware reset clears an active CPU delay and wait state.
+10789409.04ns INFO     cocotb.tb                          Active delay confirmed; asserting hardware reset.
+10790009.04ns INFO     cocotb.tb                          CPU DELAY RESET PASS: active ST_WAIT, delay counter, CPU state, and post-reset recovery verified.
+10790009.04ns INFO     cocotb.regression                  test_major.test_major_cpu_reset_during_delay_wait passed
+10790009.04ns INFO     cocotb.regression                  running test_major.test_major_cpu_reset_during_waitpin (44/140)
+                                                            Verify reset clears an active WAITPIN and prevents stale resumption.
+10851149.04ns INFO     cocotb.tb                          Active WAITPIN confirmed; asserting hardware reset.
+10852549.04ns INFO     cocotb.tb                          CPU WAITPIN RESET PASS: active wait, wait configuration, CPU state, and stale-resumption prevention verified.
+10852549.04ns INFO     cocotb.regression                  test_major.test_major_cpu_reset_during_waitpin passed
+10852549.04ns INFO     cocotb.regression                  running test_major.test_major_register_file_read_write_reset (45/140)
+                                                            Verify R0 writability, dual reads, and reset of all registers.
+11011209.04ns INFO     cocotb.tb                          REGISTER FILE PASS: R0 writable, dual reads, all eight registers reset to zero.
+11011209.04ns INFO     cocotb.regression                  test_major.test_major_register_file_read_write_reset passed
+11011209.04ns INFO     cocotb.regression                  running test_major.test_major_waitr_zero_and_nonzero (46/140)
+                                                            Verify WAITR skips zero delays and waits for nonzero register values.
+11108769.04ns INFO     cocotb.tb                          WAITR verification PASSED: zero delay skipped, three-cycle delay requested, execution resumed.
+11108769.04ns INFO     cocotb.regression                  test_major.test_major_waitr_zero_and_nonzero passed
+11108769.04ns INFO     cocotb.regression                  running test_major.test_major_delay_immediate_zero_and_nonzero (47/140)
+                                                            Verify immediate DELAY skips zero and waits for nonzero counts.
+11194189.05ns INFO     cocotb.tb                          Immediate DELAY verification PASSED: zero skipped, three-cycle delay requested, execution resumed.
+11194189.05ns INFO     cocotb.regression                  test_major.test_major_delay_immediate_zero_and_nonzero passed
+11194189.05ns INFO     cocotb.regression                  running test_major.test_major_delay_one_cycle (48/140)
+                                                            Verify the minimum nonzero immediate DELAY value.
+11255329.05ns INFO     cocotb.tb                          DELAY 1 verification PASSED.
+11255329.05ns INFO     cocotb.regression                  test_major.test_major_delay_one_cycle passed
+11255329.05ns INFO     cocotb.regression                  running test_major.test_major_delay_maximum_4095 (49/140)
+                                                            Verify maximum immediate DELAY and prevent premature execution.
+11398469.05ns INFO     cocotb.tb                          DELAY 4095 verification PASSED.
+11398469.05ns INFO     cocotb.regression                  test_major.test_major_delay_maximum_4095 passed
+11398469.05ns INFO     cocotb.regression                  running test_major.test_major_pin_immediate_all_ports_and_operations (50/140)
+                                                            Verify all immediate PIN operations through the integrated CPU.
+11581009.05ns INFO     cocotb.tb                          Immediate PIN integration PASSED: all operations, all three ports, and physical outputs.
+11581009.05ns INFO     cocotb.regression                  test_major.test_major_pin_immediate_all_ports_and_operations passed
+11581009.05ns INFO     cocotb.regression                  running test_major.test_major_pin_immediate_invalid_port_preserves_latches (51/140)
+                                                            Invalid immediate PIN port must not alter any pin latch.
+11678569.05ns INFO     cocotb.tb                          Invalid immediate PIN integration PASSED: illegal event observed, all latches preserved, execution stopped.
+11678569.05ns INFO     cocotb.regression                  test_major.test_major_pin_immediate_invalid_port_preserves_latches passed
+11678569.05ns INFO     cocotb.regression                  running test_major.test_major_pin_register_all_ports_and_operations (52/140)
+                                                            Verify register-based PIN operations on every valid port.
+12152469.05ns INFO     cocotb.tb                          REGISTER PIN PASS: all operations verified on UO, UIO and direction
+12152469.05ns INFO     cocotb.regression                  test_major.test_major_pin_register_all_ports_and_operations passed
+12152469.05ns INFO     cocotb.regression                  running test_major.test_major_register_pin_invalid_encodings (53/140)
+                                                            Verify malformed register-PIN instructions terminate safely.
+12237889.05ns INFO     cocotb.tb                          REGISTER PIN INVALID PASS: Invalid port 3
+12323309.05ns INFO     cocotb.tb                          REGISTER PIN INVALID PASS: Reserved bit 0 set
+12408729.05ns INFO     cocotb.tb                          REGISTER PIN INVALID PASS: Reserved bit 1 set
+12494149.05ns INFO     cocotb.tb                          REGISTER PIN INVALID PASS: Reserved bit 2 set
+12579569.05ns INFO     cocotb.tb                          REGISTER PIN INVALID PASS: Reserved bit 3 set
+12664989.05ns INFO     cocotb.tb                          REGISTER PIN INVALID PASS: Reserved bit 4 set
+12664989.05ns INFO     cocotb.tb                          Register-PIN invalid encoding campaign PASSED: invalid port and all five reserved-bit cases.
+12664989.05ns INFO     cocotb.regression                  test_major.test_major_register_pin_invalid_encodings passed
+12664989.05ns INFO     cocotb.regression                  running test_major.test_major_in_uio_and_output_latches (54/140)
+                                                            Verify IN reads UIO inputs and combined output latches.
+12763349.05ns INFO     cocotb.tb                          IN UIO AND OUTPUT-LATCH TEST PASSED
+12763349.05ns INFO     cocotb.regression                  test_major.test_major_in_uio_and_output_latches passed
+12763349.05ns INFO     cocotb.regression                  running test_major.test_major_bpin_p23_low_branch (55/140)
+                                                            Verify BPIN branches on low level at P23 (uio_in[7]).
+12836629.05ns INFO     cocotb.tb                          BPIN P23 LOW-LEVEL BRANCH TEST PASSED
+12836629.05ns INFO     cocotb.regression                  test_major.test_major_bpin_p23_low_branch passed
+12836629.05ns INFO     cocotb.regression                  running test_major.test_major_bpin_p23_high_branch (56/140)
+                                                            Verify BPIN branches on high level at P23 (uio_in[7]).
+12922849.05ns INFO     cocotb.tb                          BPIN P23 HIGH-LEVEL BRANCH TEST PASSED
+12922849.05ns INFO     cocotb.regression                  test_major.test_major_bpin_p23_high_branch passed
+12922849.05ns INFO     cocotb.regression                  running test_major.test_major_bpin_high_level_branch (57/140)
+                                                            Verify BPIN branches when the selected pin is high.
+13009069.06ns INFO     cocotb.tb                          BPIN HIGH-LEVEL BRANCH TEST PASSED
+13009069.06ns INFO     cocotb.regression                  test_major.test_major_bpin_high_level_branch passed
+13009069.06ns INFO     cocotb.regression                  running test_major.test_major_bpin_condition_false (58/140)
+                                                            Verify BPIN falls through when its branch condition is false.
+13070209.06ns INFO     cocotb.tb                          BPIN FALSE-CONDITION TEST PASSED
+13070209.06ns INFO     cocotb.regression                  test_major.test_major_bpin_condition_false passed
+13070209.06ns INFO     cocotb.regression                  running test_major.test_major_bpin_negative_offset (59/140)
+                                                            Verify BPIN takes a backward branch using a negative offset.
+13156869.06ns INFO     cocotb.tb                          BPIN NEGATIVE-OFFSET TEST PASSED
+13156869.06ns INFO     cocotb.regression                  test_major.test_major_bpin_negative_offset passed
+13156869.06ns INFO     cocotb.regression                  running test_major.test_major_bpin_invalid_pin_index (60/140)
+                                                            Verify BPIN rejects pin indices above 23.
+13218009.06ns INFO     cocotb.tb                          BPIN INVALID PIN INDEX TEST PASSED
+13218009.06ns INFO     cocotb.regression                  test_major.test_major_bpin_invalid_pin_index passed
+13218009.06ns INFO     cocotb.regression                  running test_major.test_major_bpin_branch_target_overflow (61/140)
+                                                            Verify BPIN rejects a branch target beyond the instruction memory.
+16350569.06ns INFO     cocotb.tb                          BPIN BRANCH TARGET OVERFLOW TEST PASSED
+16350569.06ns INFO     cocotb.regression                  test_major.test_major_bpin_branch_target_overflow passed
+16350569.06ns INFO     cocotb.regression                  running test_major.test_major_invalid_in_preserves_destination (62/140)
+                                                            Verify invalid IN does not modify its destination register.
+16423849.06ns INFO     cocotb.tb                          Invalid IN destination preservation PASSED.
+16423849.06ns INFO     cocotb.regression                  test_major.test_major_invalid_in_preserves_destination passed
+16423849.06ns INFO     cocotb.regression                  running test_major.test_major_in_sequential_pc_overflow (63/140)
+                                                            Verify valid IN at address 255 writes data before PC overflow.
+19551069.06ns INFO     cocotb.tb                          IN SEQUENTIAL PC OVERFLOW TEST PASSED
+19551069.06ns INFO     cocotb.regression                  test_major.test_major_in_sequential_pc_overflow passed
+19551069.06ns INFO     cocotb.regression                  running test_major.test_major_waitpin_rising_edge (64/140)
+                                                            Verify WAITPIN resumes on a rising edge of P7.
+19613009.06ns INFO     cocotb.tb                          WAITPIN RISING-EDGE TEST PASSED
+19613009.06ns INFO     cocotb.regression                  test_major.test_major_waitpin_rising_edge passed
+19613009.06ns INFO     cocotb.regression                  running test_major.test_major_waitpin_falling_edge (65/140)
+                                                            Verify WAITPIN resumes on a falling edge of P7.
+19675149.06ns INFO     cocotb.tb                          WAITPIN FALLING-EDGE TEST PASSED
+19675149.06ns INFO     cocotb.regression                  test_major.test_major_waitpin_falling_edge passed
+19675149.06ns INFO     cocotb.regression                  running test_major.test_major_waitpin_timeout (66/140)
+                                                            Verify WAITPIN resumes when the timer times out.
+19800549.07ns INFO     cocotb.tb                          WAITPIN TIMEOUT TEST PASSED
+19800549.07ns INFO     cocotb.regression                  test_major.test_major_waitpin_timeout passed
+19800549.07ns INFO     cocotb.regression                  running test_major.test_major_waitpin_timeout_disabled (67/140)
+                                                            Verify WAITPIN ignores timer timeout when timeout is disabled.
+19912049.07ns INFO     cocotb.tb                          WAITPIN TIMEOUT-DISABLED TEST PASSED
+19912049.07ns INFO     cocotb.regression                  test_major.test_major_waitpin_timeout_disabled passed
+19912049.07ns INFO     cocotb.regression                  running test_major.test_major_waitpin_sequential_pc_overflow (68/140)
+                                                            Verify WAITPIN at address 255 reports sequential PC overflow.
+23044849.07ns INFO     cocotb.tb                          WAITPIN SEQUENTIAL PC OVERFLOW TEST PASSED
+23044849.07ns INFO     cocotb.regression                  test_major.test_major_waitpin_sequential_pc_overflow passed
+23044849.07ns INFO     cocotb.regression                  running test_major.test_major_nop_execution (69/140)
+                                                            Verify consecutive NOPs advance PC without modifying registers.
+23142409.07ns INFO     cocotb.tb                          NOP EXECUTION TEST PASSED
+23142409.07ns INFO     cocotb.regression                  test_major.test_major_nop_execution passed
+23142409.07ns INFO     cocotb.regression                  running test_major.test_major_full_width_alu_reference_campaign (70/140)
+                                                            Verify all ALU functions with 16-bit boundaries and random operations.
+24393269.07ns INFO     cocotb.tb                          FULL-WIDTH ALU CAMPAIGN PASSED: all eight functions, 64 randomized operations, 16-bit boundaries and ADDI wraparound.
+24393269.07ns INFO     cocotb.regression                  test_major.test_major_full_width_alu_reference_campaign passed
+24393269.07ns INFO     cocotb.regression                  running test_major.test_major_control_flow_target_boundaries (71/140)
+                                                            Verify JMP, CALL/RET and conditional-branch address boundaries.
+33962229.07ns INFO     cocotb.tb                          CONTROL-FLOW TARGET BOUNDARY CAMPAIGN PASSED
+33962229.07ns INFO     cocotb.regression                  test_major.test_major_control_flow_target_boundaries passed
+33962229.07ns INFO     cocotb.regression                  running test_major.test_major_djnz_edge_values (72/140)
+                                                            Verify DJNZ decrement and branch behaviour for 0, 1 and 2.
+34182069.07ns INFO     cocotb.tb                          DJNZ EDGE-VALUE CAMPAIGN PASSED
+34182069.07ns INFO     cocotb.regression                  test_major.test_major_djnz_edge_values passed
+34182069.07ns INFO     cocotb.regression                  running test_major.test_major_long_duration_cpu_execution_stress (73/140)
+                                                            Stress repeated arithmetic and conditional looping over 1000 iterations.
+34543230.07ns INFO     cocotb.tb                          LONG-DURATION CPU STRESS PASSED: 1000 loop iterations, 2000 ADDI operations, 1000 DJNZ operations, all register results correct.
+34543230.07ns INFO     cocotb.regression                  test_major.test_major_long_duration_cpu_execution_stress passed
+34543230.07ns INFO     cocotb.regression                  running test_major.test_major_waitpin_invalid_pin_index (74/140)
+                                                            Verify WAITPIN rejects pin index 24.
+34604370.07ns INFO     cocotb.tb                          WAITPIN INVALID PIN 24 TEST PASSED
+34604370.07ns INFO     cocotb.regression                  test_major.test_major_waitpin_invalid_pin_index passed
+34604370.07ns INFO     cocotb.regression                  running test_major.test_major_conditional_branch_signed_offset_extremes (75/140)
+                                                            Verify the signed 6-bit branch offset extremes: +31 and -32.
+35066570.07ns INFO     cocotb.tb                          CONDITIONAL BRANCH SIGNED OFFSET EXTREMES PASSED
+35066570.07ns INFO     cocotb.regression                  test_major.test_major_conditional_branch_signed_offset_extremes passed
+35066570.07ns INFO     cocotb.regression                  running test_major.test_major_movi_all_registers_and_byte_modes (76/140)
+                                                            Verify MOVI lower/upper byte writes across all eight registers.
+35309810.08ns INFO     cocotb.tb                          MOVI CAMPAIGN PASSED: all eight registers, both byte modes, and lower-byte overwrite behaviour.
+35309810.08ns INFO     cocotb.regression                  test_major.test_major_movi_all_registers_and_byte_modes passed
+35309810.08ns INFO     cocotb.regression                  running test_major.test_major_csr_all_reserved_addresses (77/140)
+                                                            Verify every reserved CPU-visible CSR address reads as zero.
+37238050.08ns INFO     cocotb.tb                          CSR RESERVED-ADDRESS SWEEP PASSED: 0x08 and 0x09-0x1E.
+37238050.08ns INFO     cocotb.regression                  test_major.test_major_csr_all_reserved_addresses passed
+37238050.08ns INFO     cocotb.regression                  running test_major.test_i2c_open_drain_sda_scl_electrical_control (78/140)
+                                                            Verify software-controlled I2C SDA/SCL open-drain behaviour.
+37427450.08ns INFO     cocotb.tb                          I2C OPEN-DRAIN ELECTRICAL CONTROL PASSED: SDA/SCL pull-low and release verified.
+37427450.08ns INFO     cocotb.regression                  test_major.test_i2c_open_drain_sda_scl_electrical_control passed
+37427450.08ns INFO     cocotb.regression                  running test_major.test_i2c_start_stop_conditions (79/140)
+                                                            Verify software-generated I2C START and STOP conditions.
+37647130.08ns INFO     cocotb.tb                          I2C START/STOP PASSED: idle, START, clock-low, STOP preparation and STOP verified.
+37647130.08ns INFO     cocotb.regression                  test_major.test_i2c_start_stop_conditions passed
+37647130.08ns INFO     cocotb.regression                  running test_major.test_i2c_software_transmit_byte_and_slave_ack (80/140)
+                                                            Transmit 0xA5 over software I2C and receive a simulated slave ACK.
+38521650.08ns INFO     cocotb.tb                          I2C MONITOR START: PC=4, state=2, busy=1, OE=00, LAT=03, DIR=03, OD=03, EXT=00
+38521670.08ns INFO     cocotb.tb                          I2C BUS cycle=0: OE=00, EXT=11, SCL=1, SDA=1, PC=4
+38534930.08ns INFO     cocotb.tb                          I2C BUS cycle=663: OE=01, EXT=11, SCL=1, SDA=0, PC=6
+38535370.08ns INFO     cocotb.tb                          I2C BUS cycle=685: OE=11, EXT=11, SCL=0, SDA=0, PC=8
+38535810.08ns INFO     cocotb.tb                          I2C BUS cycle=707: OE=10, EXT=11, SCL=0, SDA=1, PC=10
+38536250.08ns INFO     cocotb.tb                          I2C BUS cycle=729: OE=00, EXT=11, SCL=1, SDA=1, PC=12
+38536690.08ns INFO     cocotb.tb                          I2C BUS cycle=751: OE=10, EXT=11, SCL=0, SDA=1, PC=14
+38537130.08ns INFO     cocotb.tb                          I2C BUS cycle=773: OE=11, EXT=11, SCL=0, SDA=0, PC=16
+38537570.08ns INFO     cocotb.tb                          I2C BUS cycle=795: OE=01, EXT=11, SCL=1, SDA=0, PC=18
+38538010.08ns INFO     cocotb.tb                          I2C BUS cycle=817: OE=11, EXT=11, SCL=0, SDA=0, PC=20
+38538450.08ns INFO     cocotb.tb                          I2C BUS cycle=839: OE=10, EXT=11, SCL=0, SDA=1, PC=22
+38538890.08ns INFO     cocotb.tb                          I2C BUS cycle=861: OE=00, EXT=11, SCL=1, SDA=1, PC=24
+38539330.08ns INFO     cocotb.tb                          I2C BUS cycle=883: OE=10, EXT=11, SCL=0, SDA=1, PC=26
+38539770.08ns INFO     cocotb.tb                          I2C BUS cycle=905: OE=11, EXT=11, SCL=0, SDA=0, PC=28
+38540210.08ns INFO     cocotb.tb                          I2C BUS cycle=927: OE=01, EXT=11, SCL=1, SDA=0, PC=30
+38540650.08ns INFO     cocotb.tb                          I2C BUS cycle=949: OE=11, EXT=11, SCL=0, SDA=0, PC=32
+38541530.08ns INFO     cocotb.tb                          I2C BUS cycle=993: OE=01, EXT=11, SCL=1, SDA=0, PC=36
+38541970.08ns INFO     cocotb.tb                          I2C BUS cycle=1015: OE=11, EXT=11, SCL=0, SDA=0, PC=38
+38542410.08ns INFO     cocotb.tb                          I2C BUS cycle=1037: OE=10, EXT=11, SCL=0, SDA=1, PC=40
+38542850.08ns INFO     cocotb.tb                          I2C BUS cycle=1059: OE=00, EXT=11, SCL=1, SDA=1, PC=42
+38543290.08ns INFO     cocotb.tb                          I2C BUS cycle=1081: OE=10, EXT=11, SCL=0, SDA=1, PC=44
+38543730.08ns INFO     cocotb.tb                          I2C BUS cycle=1103: OE=11, EXT=11, SCL=0, SDA=0, PC=46
+38544170.08ns INFO     cocotb.tb                          I2C BUS cycle=1125: OE=01, EXT=11, SCL=1, SDA=0, PC=48
+38544610.08ns INFO     cocotb.tb                          I2C BUS cycle=1147: OE=11, EXT=11, SCL=0, SDA=0, PC=50
+38545050.08ns INFO     cocotb.tb                          I2C BUS cycle=1169: OE=10, EXT=11, SCL=0, SDA=1, PC=52
+38545490.08ns INFO     cocotb.tb                          I2C BUS cycle=1191: OE=00, EXT=11, SCL=1, SDA=1, PC=54
+38545930.08ns INFO     cocotb.tb                          I2C BUS cycle=1213: OE=10, EXT=11, SCL=0, SDA=1, PC=56
+38546810.08ns INFO     cocotb.tb                          I2C BUS cycle=1257: OE=00, EXT=10, SCL=1, SDA=0, PC=60
+38547470.08ns INFO     cocotb.tb                          I2C BUS cycle=1290: OE=10, EXT=10, SCL=0, SDA=0, PC=64
+38581650.08ns INFO     cocotb.tb                          I2C SOFTWARE BYTE + ACK PASSED: transmitted 0xA5 MSB-first; slave ACK detected; CPU sampled 0x0002.
+38581650.08ns INFO     cocotb.regression                  test_major.test_i2c_software_transmit_byte_and_slave_ack passed
+38581650.08ns INFO     cocotb.regression                  running test_major.test_i2c_software_multi_byte_transmission (81/140)
+                                                            Transmit three I2C bytes in one transaction; verify all ACKs.
+40828930.08ns INFO     cocotb.tb                          I2C SLAVE: received byte 0xA5; driving ACK #1
+40830470.08ns INFO     cocotb.tb                          I2C SLAVE: ACK #1 completed
+40841030.08ns INFO     cocotb.tb                          I2C SLAVE: received byte 0x3C; driving ACK #2
+40842570.08ns INFO     cocotb.tb                          I2C SLAVE: ACK #2 completed
+40853130.08ns INFO     cocotb.tb                          I2C SLAVE: received byte 0xD2; driving ACK #3
+40854670.08ns INFO     cocotb.tb                          I2C SLAVE: ACK #3 completed
+40855550.08ns INFO     cocotb.tb                          I2C SLAVE: STOP detected
+40897410.08ns INFO     cocotb.tb                          I2C MULTI-BYTE PASSED: received A5 3C D2; all three ACKs and STOP verified.
+40897410.08ns INFO     cocotb.regression                  test_major.test_i2c_software_multi_byte_transmission passed
+40897410.08ns INFO     cocotb.regression                  running test_major.test_i2c_repeated_start_two_byte_transaction (82/140)
+                                                            Verify repeated START between two acknowledged I2C bytes.
+42531690.08ns INFO     cocotb.tb                          I2C SLAVE: START condition #1
+42533010.08ns INFO     cocotb.tb                          I2C DEBUG: START #1, bit 1 = 1
+42534330.08ns INFO     cocotb.tb                          I2C DEBUG: START #1, bit 2 = 0
+42535650.08ns INFO     cocotb.tb                          I2C DEBUG: START #1, bit 3 = 1
+42536970.08ns INFO     cocotb.tb                          I2C DEBUG: START #1, bit 4 = 0
+42538290.08ns INFO     cocotb.tb                          I2C DEBUG: START #1, bit 5 = 0
+42539610.08ns INFO     cocotb.tb                          I2C DEBUG: START #1, bit 6 = 1
+42540930.08ns INFO     cocotb.tb                          I2C DEBUG: START #1, bit 7 = 0
+42542250.08ns INFO     cocotb.tb                          I2C DEBUG: START #1, bit 8 = 1
+42542690.08ns INFO     cocotb.tb                          I2C SLAVE: received 0xA5; driving ACK #1
+42544230.08ns INFO     cocotb.tb                          I2C SLAVE: ACK #1 completed
+42544670.08ns INFO     cocotb.tb                          I2C DEBUG: START #1, bit 1 = 1
+42545110.08ns INFO     cocotb.tb                          I2C SLAVE: START condition #2
+42546430.08ns INFO     cocotb.tb                          I2C DEBUG: START #2, bit 1 = 0
+42547750.08ns INFO     cocotb.tb                          I2C DEBUG: START #2, bit 2 = 0
+42549070.08ns INFO     cocotb.tb                          I2C DEBUG: START #2, bit 3 = 1
+42550390.08ns INFO     cocotb.tb                          I2C DEBUG: START #2, bit 4 = 1
+42551710.08ns INFO     cocotb.tb                          I2C DEBUG: START #2, bit 5 = 1
+42553030.08ns INFO     cocotb.tb                          I2C DEBUG: START #2, bit 6 = 1
+42554350.08ns INFO     cocotb.tb                          I2C DEBUG: START #2, bit 7 = 0
+42555670.08ns INFO     cocotb.tb                          I2C DEBUG: START #2, bit 8 = 0
+42556110.08ns INFO     cocotb.tb                          I2C SLAVE: received 0x3C; driving ACK #2
+42557650.08ns INFO     cocotb.tb                          I2C SLAVE: ACK #2 completed
+42558090.08ns INFO     cocotb.tb                          I2C DEBUG: START #2, bit 1 = 0
+42558530.08ns INFO     cocotb.tb                          I2C SLAVE: STOP detected
+42611170.08ns INFO     cocotb.tb                          I2C REPEATED START PASSED: START, A5/ACK, repeated START, 3C/ACK, STOP.
+42611170.08ns INFO     cocotb.regression                  test_major.test_i2c_repeated_start_two_byte_transaction passed
+42611170.08ns INFO     cocotb.regression                  running test_major.test_i2c_clock_stretching_waits_for_slave_release (83/140)
+                                                            Verify the I2C master waits when the slave stretches SCL.
+43511010.08ns INFO     cocotb.tb                          I2C SLAVE: START detected
+43512330.08ns INFO     cocotb.tb                          I2C SLAVE: first data clock detected; stretching SCL LOW
+43513150.08ns INFO     cocotb.tb                          I2C TEST: CPU correctly blocked in WAITPIN while SCL was LOW
+43522930.08ns INFO     cocotb.tb                          I2C SLAVE: received 0xA5; driving ACK
+43524470.08ns INFO     cocotb.tb                          I2C SLAVE: ACK completed
+43525350.08ns INFO     cocotb.tb                          I2C SLAVE: STOP detected
+43613150.08ns INFO     cocotb.tb                          I2C CLOCK STRETCHING PASS: slave held SCL LOW, CPU waited, then transmitted 0xA5 with ACK and STOP.
+43613150.08ns INFO     cocotb.regression                  test_major.test_i2c_clock_stretching_waits_for_slave_release passed
+43613150.08ns INFO     cocotb.regression                  running test_major.test_i2c_bus_contention_prevention_and_recovery (84/140)
+                                                            Verify open-drain contention prevention and bus recovery.
+43806570.08ns INFO     cocotb.tb                          I2C CONTENTION: slave holds SDA LOW; master correctly releases it.
+43814970.08ns INFO     cocotb.tb                          I2C CONTENTION: slave holds SCL LOW; master correctly releases it.
+43827490.08ns INFO     cocotb.tb                          I2C BUS CONTENTION AND RECOVERY PASSED: SDA/SCL external LOW conditions, release, master continuation, and final bus release verified.
+43827490.08ns INFO     cocotb.regression                  test_major.test_i2c_bus_contention_prevention_and_recovery passed
+43827490.08ns INFO     cocotb.regression                  running test_major.test_i2c_bus_contention_and_recovery (85/140)
+                                                            Verify open-drain contention prevention and recovery.
+44022370.08ns INFO     cocotb.tb                          I2C CONTENTION: slave held SDA LOW; master safely released SDA.
+44022570.08ns INFO     cocotb.tb                          I2C CONTENTION: slave held SCL LOW; master safely released SCL.
+44122570.08ns INFO     cocotb.tb                          I2C BUS CONTENTION AND RECOVERY PASSED: SDA/SCL contention prevented; bus released and execution recovered.
+44122570.08ns INFO     cocotb.regression                  test_major.test_i2c_bus_contention_and_recovery passed
+44122570.08ns INFO     cocotb.regression                  running test_major.test_major_waitpin_level_already_satisfied (86/140)
+                                                            Verify WAITPIN completes when its requested level is already present.
+44183510.09ns INFO     cocotb.tb                          WAITPIN ALREADY-SATISFIED LEVEL TEST PASSED
+44183510.09ns INFO     cocotb.regression                  test_major.test_major_waitpin_level_already_satisfied passed
+44183510.09ns INFO     cocotb.regression                  running test_major.test_major_mixed_instruction_integration_campaign (87/140)
+                                                            Verify arithmetic, PIN, IN, branching, CALL/RET and HALT in one program.
+44366050.09ns INFO     cocotb.tb                          MIXED INSTRUCTION INTEGRATION PASSED: MOVI, ALU, PIN, IN, BNZ, CALL, ADDI, RET, JMP and HALT.
+44366050.09ns INFO     cocotb.regression                  test_major.test_major_mixed_instruction_integration_campaign passed
+44366050.09ns INFO     cocotb.regression                  running test_major.test_major_mixed_instruction_sequence (88/140)
+                                                            Verify arithmetic, PIN, IN, CALL/RET and conditional branch sequencing.
+44512170.09ns INFO     cocotb.tb                          MIXED-INSTRUCTION SEQUENCE TEST PASSED
+44512170.09ns INFO     cocotb.regression                  test_major.test_major_mixed_instruction_sequence passed
+44512170.09ns INFO     cocotb.regression                  running test_major.test_major_instruction_memory_fetch_exactly_once (89/140)
+                                                            Verify every sequential instruction is read exactly once.
+44573010.09ns INFO     cocotb.tb                          Instruction-memory reads: [0, 1, 2]
+44573010.09ns INFO     cocotb.tb                          EXACTLY-ONCE MEMORY FETCH TEST PASSED
+44573010.09ns INFO     cocotb.regression                  test_major.test_major_instruction_memory_fetch_exactly_once passed
+44573010.09ns INFO     cocotb.regression                  running test_major.test_major_timer_runs_during_spi_shift (90/140)
+                                                            Verify the independent timer continues operating during SPI SHIFT.
+44746291.09ns INFO     cocotb.tb                          Timer continued counting and timed out during active SPI SHIFT.
+44906811.09ns INFO     cocotb.tb                          TIMER-DURING-SHIFT TEST PASSED: timer counted and timed out without interrupting the SPI transfer.
+44906811.09ns INFO     cocotb.regression                  test_major.test_major_timer_runs_during_spi_shift passed
+44906811.09ns INFO     cocotb.regression                  running test_major.test_major_timer_runs_during_long_delay (91/140)
+                                                            Verify timer timeout does not prematurely terminate CPU DELAY.
+45017892.09ns INFO     cocotb.tb                          Timer timed out while the CPU remained in its active DELAY.
+45026132.09ns INFO     cocotb.tb                          TIMER-DURING-DELAY TEST PASSED: timer timed out independently, and the full DELAY completed without interruption.
+45026132.09ns INFO     cocotb.regression                  test_major.test_major_timer_runs_during_long_delay passed
+45026132.09ns INFO     cocotb.regression                  running test_major.test_major_timer_runs_during_delay (92/140)
+                                                            Verify timer timeout does not prematurely terminate CPU DELAY.
+45137432.09ns INFO     cocotb.tb                          Timer timed out during DELAY; CPU correctly remained in ST_WAIT.
+45141453.09ns INFO     cocotb.tb                          TIMER-DURING-DELAY TEST PASSED: timer expired without prematurely terminating DELAY.
+45141453.09ns INFO     cocotb.regression                  test_major.test_major_timer_runs_during_delay passed
+45141453.09ns INFO     cocotb.regression                  running test_major.test_major_spi_shift_then_delay (93/140)
+                                                            Verify SPI SHIFT completes cleanly before a following DELAY.
+45457054.09ns INFO     cocotb.tb                          SHIFT-THEN-DELAY TEST PASSED: SPI completed first, DELAY completed fully, and the following instruction executed.
+45457054.09ns INFO     cocotb.regression                  test_major.test_major_spi_shift_then_delay passed
+45457054.09ns INFO     cocotb.regression                  running test_major.test_major_timer_csr_load_clear_and_timeout_w1c (94/140)
+                                                            Verify timer load, software clear and timeout W1C through CPU CSRs.
+45752134.09ns INFO     cocotb.tb                          TIMER CSR INTEGRATION PASSED: TMR_COUNT load/readback, TMR_CFG clear, timeout event and STATUS_CLR W1C.
+45752134.09ns INFO     cocotb.regression                  test_major.test_major_timer_csr_load_clear_and_timeout_w1c passed
+45752134.09ns INFO     cocotb.regression                  running test_major.test_major_stop_during_delay_wait (95/140)
+                                                            Verify STOP aborts an active DELAY and prevents program resumption.
+45813274.09ns INFO     cocotb.tb                          DELAY active; sending STOP command.
+45826354.09ns INFO     cocotb.tb                          STOP-DURING-DELAY PASS: CPU reset, delay cancelled, and interrupted program did not resume.
+45826354.09ns INFO     cocotb.regression                  test_major.test_major_stop_during_delay_wait passed
+45826354.09ns INFO     cocotb.regression                  running test_major.test_major_halt_prevents_subsequent_execution (96/140)
+                                                            Verify HALT permanently stops instruction execution until restart.
+45888494.09ns INFO     cocotb.tb                          HALT TERMINATION PASS: completion remained stable and subsequent instructions were not executed.
+45888494.09ns INFO     cocotb.regression                  test_major.test_major_halt_prevents_subsequent_execution passed
+45888494.09ns INFO     cocotb.regression                  running test_major.test_major_wait_states_hold_pc_and_resume (97/140)
+                                                            Verify WAITR and WAITPIN hold the PC and resume correctly.
+45966574.10ns INFO     cocotb.tb                          WAITR PC-HOLD/RESUME PASS
+46027634.10ns INFO     cocotb.tb                          WAITPIN PC-HOLD/RESUME PASS: PC remained fixed until P7 became high.
+46027634.10ns INFO     cocotb.tb                          WAIT STATE VERIFICATION PASS: WAITR and WAITPIN both held PC during stalls and resumed correctly.
+46027634.10ns INFO     cocotb.regression                  test_major.test_major_wait_states_hold_pc_and_resume passed
+46027634.10ns INFO     cocotb.regression                  running test_major.test_major_call_address_boundaries (98/140)
+                                                            Verify CALL target and return-address memory boundaries.
+46076634.10ns INFO     cocotb.tb                          CALL TARGET OVERFLOW PASS
+49209194.10ns INFO     cocotb.tb                          CALL RETURN-ADDRESS OVERFLOW PASS
+49209194.10ns INFO     cocotb.tb                          CALL ADDRESS BOUNDARY CAMPAIGN PASSED
+49209194.10ns INFO     cocotb.regression                  test_major.test_major_call_address_boundaries passed
+49209194.10ns INFO     cocotb.regression                  running test_major.test_major_register_aliasing_and_dependency_chain (99/140)
+                                                            Verify ALU source/destination aliasing and consecutive dependencies.
+49585974.10ns INFO     cocotb.tb                          REGISTER ALIASING PASS: same-register operands, destination overlap, all ALU source modes, and dependent instruction chain.
+49585974.10ns INFO     cocotb.regression                  test_major.test_major_register_aliasing_and_dependency_chain passed
+49585974.10ns INFO     cocotb.regression                  running test_major.test_major_spi_shift_rx_msb_16 (100/140)
+                                                            Verify 16-bit MSB-first SPI reception and CPU register writeback.
+49871594.10ns INFO     cocotb.tb                          SPI RX TEST PASSED: received 0xA65C, sampled 16 rising edges, and committed R2 correctly.
+49871594.10ns INFO     cocotb.regression                  test_major.test_major_spi_shift_rx_msb_16 passed
+49871594.10ns INFO     cocotb.regression                  running test_major_serial.test_spi_full_duplex_zero_rx (101/140)
+                                                            Run an integrated 8-bit SPI transfer with a low RX input.
+49982755.10ns INFO     cocotb.tb                          SPI PASS: SCLK transitions=16, DOUT transitions=8
+49982755.10ns INFO     cocotb.regression                  test_major_serial.test_spi_full_duplex_zero_rx passed
+49982755.10ns INFO     cocotb.regression                  running test_major_serial.test_spi_full_duplex_nonzero_rx (102/140)
+                                                            Verify reception of 0xA5 through an 8-bit SPI Mode 0 transfer.
+50118916.10ns INFO     cocotb.tb                          SPI NONZERO RX PASS: received=0x00A5, falling_edges=8
+50118916.10ns INFO     cocotb.regression                  test_major_serial.test_spi_full_duplex_nonzero_rx passed
+50118916.10ns INFO     cocotb.regression                  running test_major_serial.test_spi_full_duplex_lsb_first_rx (103/140)
+                                                            Verify non-zero 8-bit SPI reception, LSB first.
+50242957.10ns INFO     cocotb.tb                          SPI LSB-FIRST RX PASS: received=0x00A5
+50242957.10ns INFO     cocotb.regression                  test_major_serial.test_spi_full_duplex_lsb_first_rx passed
+50242957.10ns INFO     cocotb.regression                  running test_major_serial.test_spi_all_cpol_cpha_modes (104/140)
+                                                            Verify SPI receive operation in all four CPOL/CPHA modes.
+50391238.10ns INFO     cocotb.tb                          SPI MODE 0 PASS: CPOL=0 CPHA=0 RX=0x00A5
+50539518.10ns INFO     cocotb.tb                          SPI MODE 1 PASS: CPOL=0 CPHA=1 RX=0x00A5
+50687798.10ns INFO     cocotb.tb                          SPI MODE 2 PASS: CPOL=1 CPHA=0 RX=0x00A5
+50836078.10ns INFO     cocotb.tb                          SPI MODE 3 PASS: CPOL=1 CPHA=1 RX=0x00A5
+50836078.10ns INFO     cocotb.regression                  test_major_serial.test_spi_all_cpol_cpha_modes passed
+50836078.10ns INFO     cocotb.regression                  running test_major_serial.test_spi_transfer_widths (105/140)
+                                                            Verify SPI transfers at every width from 1 through 16 bits.
+50969999.10ns INFO     cocotb.tb                          SPI WIDTH 1 PASS: RX=0x0001, transitions=2
+51104239.10ns INFO     cocotb.tb                          SPI WIDTH 2 PASS: RX=0x0002, transitions=4
+51238799.10ns INFO     cocotb.tb                          SPI WIDTH 3 PASS: RX=0x0005, transitions=6
+51373679.10ns INFO     cocotb.tb                          SPI WIDTH 4 PASS: RX=0x000A, transitions=8
+51508879.10ns INFO     cocotb.tb                          SPI WIDTH 5 PASS: RX=0x0014, transitions=10
+51644399.10ns INFO     cocotb.tb                          SPI WIDTH 6 PASS: RX=0x0029, transitions=12
+51780239.10ns INFO     cocotb.tb                          SPI WIDTH 7 PASS: RX=0x0052, transitions=14
+51916399.10ns INFO     cocotb.tb                          SPI WIDTH 8 PASS: RX=0x00A5, transitions=16
+52052879.10ns INFO     cocotb.tb                          SPI WIDTH 9 PASS: RX=0x014B, transitions=18
+52189679.10ns INFO     cocotb.tb                          SPI WIDTH 10 PASS: RX=0x0297, transitions=20
+52326799.10ns INFO     cocotb.tb                          SPI WIDTH 11 PASS: RX=0x052E, transitions=22
+52464239.10ns INFO     cocotb.tb                          SPI WIDTH 12 PASS: RX=0x0A5C, transitions=24
+52601999.10ns INFO     cocotb.tb                          SPI WIDTH 13 PASS: RX=0x14B8, transitions=26
+52740079.10ns INFO     cocotb.tb                          SPI WIDTH 14 PASS: RX=0x2970, transitions=28
+52878479.10ns INFO     cocotb.tb                          SPI WIDTH 15 PASS: RX=0x52E1, transitions=30
+53017199.10ns INFO     cocotb.tb                          SPI WIDTH 16 PASS: RX=0xA5C3, transitions=32
+53017199.10ns INFO     cocotb.regression                  test_major_serial.test_spi_transfer_widths passed
+53017199.10ns INFO     cocotb.regression                  running test_major_serial.test_uart_tx_frame (106/140)
+                                                            Verify an integrated 8-bit UART TX frame, LSB first.
+53139699.10ns INFO     cocotb.tb                          UART TX PASS: transmitted 0xA5, LSB first
+53139699.10ns INFO     cocotb.regression                  test_major_serial.test_uart_tx_frame passed
+53139699.10ns INFO     cocotb.regression                  running test_major_serial.test_uart_rx_frame (107/140)
+                                                            Receive an 8-bit UART frame, LSB first, on P16.
+53288879.11ns INFO     cocotb.tb                          UART RX DEBUG: shift_error=0 cfg_error=0
+53288879.11ns INFO     cocotb.tb                          UART RX DEBUG: din=1 din_prev=1 state=000 phase=00
+53288879.11ns INFO     cocotb.tb                          UART RX DEBUG: busy=0 done=0
+53288879.11ns INFO     cocotb.tb                          UART RX DEBUG: sh_pins=100000100101000 sh_cfg=00001
+53288879.11ns INFO     cocotb.tb                          UART RX received register R3 = 0x00A5
+53288879.11ns INFO     cocotb.regression                  test_major_serial.test_uart_rx_frame passed
+53288879.11ns INFO     cocotb.regression                  running test_major_serial.test_uart_rx_divider_variations (108/140)
+                                                            Verify UART RX with multiple programmable divider settings.
+53436459.11ns INFO     cocotb.tb                          UART RX DIVIDER 3 PASS: received 0x00A5
+53585639.11ns INFO     cocotb.tb                          UART RX DIVIDER 7 PASS: received 0x00A5
+53585639.11ns INFO     cocotb.regression                  test_major_serial.test_uart_rx_divider_variations passed
+53585639.11ns INFO     cocotb.regression                  running test_major_serial.test_uart_tx_divider_variations (109/140)
+                                                            Verify UART TX timing with multiple divider settings.
+53732379.11ns INFO     cocotb.tb                          UART TX DIVIDER 1 PASS: transmitted 0xA5
+53879879.11ns INFO     cocotb.tb                          UART TX DIVIDER 3 PASS: transmitted 0xA5
+54028899.11ns INFO     cocotb.tb                          UART TX DIVIDER 7 PASS: transmitted 0xA5
+54028899.11ns INFO     cocotb.regression                  test_major_serial.test_uart_tx_divider_variations passed
+54028899.11ns INFO     cocotb.regression                  running test_major_serial.test_uart_rx_invalid_start_bit (110/140)
+                                                            Reject a short false UART start pulse.
+54175159.11ns INFO     cocotb.tb                          UART RX INVALID START PASS: error detected, R3 unchanged
+54175159.11ns INFO     cocotb.regression                  test_major_serial.test_uart_rx_invalid_start_bit passed
+54175159.11ns INFO     cocotb.regression                  running test_major_serial.test_uart_rx_invalid_stop_bit (111/140)
+                                                            Reject a UART frame with a LOW stop bit.
+54324339.11ns INFO     cocotb.tb                          UART RX INVALID STOP PASS: error detected, R3 unchanged
+54324339.11ns INFO     cocotb.regression                  test_major_serial.test_uart_rx_invalid_stop_bit passed
+54324339.11ns INFO     cocotb.regression                  running test_major_serial.test_uart_tx_back_to_back (112/140)
+                                                            Verify two consecutive UART TX frames without resetting.
+54471959.11ns INFO     cocotb.tb                          UART BACK-TO-BACK PASS: 0xA5 followed by 0x3C
+54471959.11ns INFO     cocotb.regression                  test_major_serial.test_uart_tx_back_to_back passed
+54471959.11ns INFO     cocotb.regression                  running test_major_serial.test_uart_tx_two_stop_bits (113/140)
+                                                            Verify UART TX with two stop-bit periods.
+54594539.11ns INFO     cocotb.tb                          UART STOP2 PASS: 0xA5 transmitted with two stop bits
+54594539.11ns INFO     cocotb.regression                  test_major_serial.test_uart_tx_two_stop_bits passed
+54594539.11ns INFO     cocotb.regression                  running test_major_serial.test_uart_tx_abort_on_stop (114/140)
+                                                            Verify STOP aborts an active UART TX transfer.
+54740120.11ns INFO     cocotb.tb                          UART TX active; sending STOP command
+54765079.11ns INFO     cocotb.tb                          UART TX ABORT PASS: STOP aborted active transfer and returned the design to LOAD mode
+54765079.11ns INFO     cocotb.regression                  test_major_serial.test_uart_tx_abort_on_stop passed
+54765079.11ns INFO     cocotb.regression                  running test_major_serial.test_uart_rx_back_to_back (115/140)
+                                                            Receive two consecutive UART frames without restarting the program.
+54941679.11ns INFO     cocotb.tb                          UART RX back-to-back: R3=0x00A5, R4=0x003C
+54941679.11ns INFO     cocotb.regression                  test_major_serial.test_uart_rx_back_to_back passed
+54941679.11ns INFO     cocotb.regression                  running test_major_serial.test_uart_rx_abort_on_stop (116/140)
+                                                            Verify STOP aborts an active UART RX transfer safely.
+55087260.12ns INFO     cocotb.tb                          R3 before UART RX abort = 0x005A
+55088219.12ns INFO     cocotb.tb                          R3 preserved during partial reception: 0x005A
+55088219.12ns INFO     cocotb.tb                          UART RX active mid-frame; sending STOP command
+55113179.12ns INFO     cocotb.tb                          UART RX ABORT PASS: STOP aborted partial reception without committing data
+55113179.12ns INFO     cocotb.regression                  test_major_serial.test_uart_rx_abort_on_stop passed
+55113179.12ns INFO     cocotb.regression                  running test_major_serial.test_spi_abort_on_stop (117/140)
+                                                            Verify STOP aborts an active synchronous SPI transfer.
+55247439.12ns INFO     cocotb.tb                          SPI transfer active; sending STOP command
+55272399.12ns INFO     cocotb.tb                          SPI ABORT PASS: STOP aborted active transfer and returned to LOAD mode
+55272399.12ns INFO     cocotb.regression                  test_major_serial.test_spi_abort_on_stop passed
+55272399.12ns INFO     cocotb.regression                  running test_major_serial.test_spi_reset_during_transfer (118/140)
+                                                            Verify reset terminates an active SPI transfer and CPU execution.
+55406659.12ns INFO     cocotb.tb                          CPU ST_SHIFT active; asserting hardware reset.
+55407099.12ns INFO     cocotb.tb                          SPI RESET PASS: CPU ST_SHIFT and SPI engine reset correctly.
+55407099.12ns INFO     cocotb.regression                  test_major_serial.test_spi_reset_during_transfer passed
+55407099.12ns INFO     cocotb.regression                  running test_major_serial.test_uart_tx_reset_during_transfer (119/140)
+                                                            Verify external reset terminates an active UART TX transfer.
+55553079.12ns INFO     cocotb.tb                          UART TX active; asserting external reset
+55553519.12ns INFO     cocotb.tb                          UART TX RESET PASS: reset terminated transmission and design remained idle
+55553519.12ns INFO     cocotb.regression                  test_major_serial.test_uart_tx_reset_during_transfer passed
+55553519.12ns INFO     cocotb.regression                  running test_major_serial.test_uart_rx_reset_during_reception (120/140)
+                                                            Verify external reset terminates a partial UART RX transfer.
+55700059.12ns INFO     cocotb.tb                          UART RX active mid-frame; asserting external reset
+55700499.12ns INFO     cocotb.tb                          UART RX RESET PASS: reset terminated partial reception and design remained idle
+55700499.12ns INFO     cocotb.regression                  test_major_serial.test_uart_rx_reset_during_reception passed
+55700499.12ns INFO     cocotb.regression                  running test_major_serial.test_shift_rejects_output_configured_din_all_uio_pins (121/140)
+                                                            Reject every UIO pin configured as output when selected as DIN.
+55810420.12ns INFO     cocotb.tb                          DIN DIRECTION PASS: P16 rejected when configured as output
+55920340.12ns INFO     cocotb.tb                          DIN DIRECTION PASS: P17 rejected when configured as output
+56030260.12ns INFO     cocotb.tb                          DIN DIRECTION PASS: P18 rejected when configured as output
+56140180.12ns INFO     cocotb.tb                          DIN DIRECTION PASS: P19 rejected when configured as output
+56250100.12ns INFO     cocotb.tb                          DIN DIRECTION PASS: P20 rejected when configured as output
+56360020.12ns INFO     cocotb.tb                          DIN DIRECTION PASS: P21 rejected when configured as output
+56469940.12ns INFO     cocotb.tb                          DIN DIRECTION PASS: P22 rejected when configured as output
+56579860.12ns INFO     cocotb.tb                          DIN DIRECTION PASS: P23 rejected when configured as output
+56579860.12ns INFO     cocotb.regression                  test_major_serial.test_shift_rejects_output_configured_din_all_uio_pins passed
+56579860.12ns INFO     cocotb.regression                  running test_major_serial.test_shift_invalid_din_pin (122/140)
+                                                            Invalid DIN pin P24 must fail-stop an RX SHIFT.
+56677661.12ns INFO     cocotb.tb                          PIN ERROR DEBUG: done=1 error=1 state=0 busy=0 cfg_err=0 sh_error=0 sh_busy=0 shift_active=0 SH_PINS=0x6128 sticky=0x08 R2=0x005A
+56677661.12ns INFO     cocotb.regression                  test_major_serial.test_shift_invalid_din_pin passed
+56677661.12ns INFO     cocotb.regression                  running test_major_serial.test_shift_reserved_sclk_pin (123/140)
+                                                            Reserved SCLK pin P15 must fail-stop a TX SHIFT.
+56775462.12ns INFO     cocotb.tb                          PIN ERROR DEBUG: done=1 error=1 state=0 busy=0 cfg_err=0 sh_error=0 sh_busy=0 shift_active=0 SH_PINS=0x412F sticky=0x08 R2=0x005A
+56775462.12ns INFO     cocotb.regression                  test_major_serial.test_shift_reserved_sclk_pin passed
+56775462.12ns INFO     cocotb.regression                  running test_major_serial.test_shift_duplicate_output_pins (124/140)
+                                                            Assigning SCLK and DOUT to P8 must fail-stop a TX SHIFT.
+56873263.12ns INFO     cocotb.tb                          PIN ERROR DEBUG: done=1 error=1 state=0 busy=0 cfg_err=0 sh_error=0 sh_busy=0 shift_active=0 SH_PINS=0x4108 sticky=0x08 R2=0x005A
+56873263.12ns INFO     cocotb.regression                  test_major_serial.test_shift_duplicate_output_pins passed
+56873263.12ns INFO     cocotb.regression                  running test_major_serial.test_shift_recovers_after_invalid_pin_configuration (125/140)
+                                                            Reset after invalid pin configuration and complete a valid SPI SHIFT.
+56971064.12ns INFO     cocotb.tb                          PIN ERROR DEBUG: done=1 error=1 state=0 busy=0 cfg_err=0 sh_error=0 sh_busy=0 shift_active=0 SH_PINS=0x6128 sticky=0x08 R2=0x005A
+57081064.12ns INFO     cocotb.tb                          SHIFT RECOVERY PASS: invalid configuration reset successfully; subsequent valid SPI transfer completed without error
+57081064.12ns INFO     cocotb.regression                  test_major_serial.test_shift_recovers_after_invalid_pin_configuration passed
+57081064.12ns INFO     cocotb.regression                  running test_major_serial.test_pin_ownership_blocks_cpu_write_during_shift (126/140)
+                                                            Verify shift ownership blocks conflicting UO writes.
+57217165.12ns INFO     cocotb.tb                          PIN ownership arbitration during active SHIFT PASSED
+57217165.12ns INFO     cocotb.regression                  test_major_serial.test_pin_ownership_blocks_cpu_write_during_shift passed
+57217165.12ns INFO     cocotb.regression                  running test_major_serial.test_cpu_reset_during_pending_fetch (127/140)
+                                                            Reset the CPU after it issues a fetch but before IMEM samples it.
+57446786.13ns INFO     cocotb.tb                          CPU RESET DURING PENDING FETCH PASSED
+57446786.13ns INFO     cocotb.regression                  test_major_serial.test_cpu_reset_during_pending_fetch passed
+57446786.13ns INFO     cocotb.regression                  running test_major_serial.test_spi_uart_spi_switch (128/140)
+                                                            Switch SPI -> UART -> SPI in one loaded program, without reset.
+57701407.13ns INFO     cocotb.tb                          SPI transfer 1: SCLK transitions=16, DOUT transitions=6
+57702527.13ns INFO     cocotb.tb                          UART transfer: exact 0xA5 frame verified; SCLK remained static
+57703727.13ns INFO     cocotb.tb                          SPI transfer 2: SCLK transitions=16, DOUT transitions=6
+57703966.13ns INFO     cocotb.tb                          SPI -> UART -> SPI SWITCH TEST PASSED without reset or program reload
+57703966.13ns INFO     cocotb.regression                  test_major_serial.test_spi_uart_spi_switch passed
+57703966.13ns INFO     cocotb.regression                  running test_major_serial.test_spi_dynamic_pin_reassignment (129/140)
+                                                            Reassign SPI pins between transfers without resetting the device.
+57922487.13ns INFO     cocotb.tb                          Configuration A (P8/P9) passed: SCLK transitions=16, DOUT transitions=6
+57923687.13ns INFO     cocotb.tb                          Configuration B (P10/P11) passed: SCLK transitions=16, DOUT transitions=7
+57923886.13ns INFO     cocotb.tb                          DYNAMIC SPI PIN REASSIGNMENT TEST PASSED
+57923886.13ns INFO     cocotb.regression                  test_major_serial.test_spi_dynamic_pin_reassignment passed
+57923886.13ns INFO     cocotb.regression                  running test_major_serial.test_spi_exact_programmable_divider_timing (130/140)
+                                                            Measure exact SPI half-periods across SH_DIV boundary values.
+58021207.13ns INFO     cocotb.tb                          SPI DIVIDER PASS: reset default, programmed=None, effective=1, measured half-period=2 clocks
+58142767.13ns INFO     cocotb.tb                          SPI DIVIDER PASS: zero clamped to one, programmed=0, effective=1, measured half-period=2 clocks
+58264327.13ns INFO     cocotb.tb                          SPI DIVIDER PASS: minimum, programmed=1, effective=1, measured half-period=2 clocks
+58385967.13ns INFO     cocotb.tb                          SPI DIVIDER PASS: intermediate 3, programmed=3, effective=3, measured half-period=4 clocks
+58507767.13ns INFO     cocotb.tb                          SPI DIVIDER PASS: intermediate 7, programmed=7, effective=7, measured half-period=8 clocks
+58639487.13ns INFO     cocotb.tb                          SPI DIVIDER PASS: large, programmed=255, effective=255, measured half-period=256 clocks
+61394427.13ns INFO     cocotb.tb                          SPI DIVIDER PASS: maximum, programmed=65535, effective=65535, measured half-period=65536 clocks
+61394427.13ns INFO     cocotb.regression                  test_major_serial.test_spi_exact_programmable_divider_timing passed
+61394427.13ns INFO     cocotb.regression                  running test_major_serial.test_uart_tx_exact_programmable_divider_boundaries (131/140)
+                                                            Verify exact UART TX bit periods across SH_DIV boundaries.
+61540627.13ns INFO     cocotb.tb                          UART TX DIVIDER PASS: zero clamped, bit period 4 clocks
+61686827.13ns INFO     cocotb.tb                          UART TX DIVIDER PASS: minimum, bit period 4 clocks
+61833267.13ns INFO     cocotb.tb                          UART TX DIVIDER PASS: divider 3, bit period 8 clocks
+61980187.13ns INFO     cocotb.tb                          UART TX DIVIDER PASS: divider 7, bit period 16 clocks
+62156867.13ns INFO     cocotb.tb                          UART TX DIVIDER PASS: divider 255, bit period 512 clocks
+70179267.13ns INFO     cocotb.tb                          UART TX DIVIDER PASS: maximum, bit period 131072 clocks
+70179267.13ns INFO     cocotb.regression                  test_major_serial.test_uart_tx_exact_programmable_divider_boundaries passed
+70179267.13ns INFO     cocotb.regression                  running test_major_serial.test_uart_rx_exact_programmable_divider_boundaries (132/140)
+                                                            Verify UART RX across SH_DIV boundaries using one-bit frames.
+70325347.13ns INFO     cocotb.tb                          UART RX DIVIDER PASS: zero clamped, bit period 4 clocks
+70471427.13ns INFO     cocotb.tb                          UART RX DIVIDER PASS: minimum, bit period 4 clocks
+70617747.13ns INFO     cocotb.tb                          UART RX DIVIDER PASS: divider 3, bit period 8 clocks
+70764547.13ns INFO     cocotb.tb                          UART RX DIVIDER PASS: divider 7, bit period 16 clocks
+70941107.13ns INFO     cocotb.tb                          UART RX DIVIDER PASS: divider 255, bit period 512 clocks
+78963387.13ns INFO     cocotb.tb                          UART RX DIVIDER PASS: maximum, bit period 131072 clocks
+78963387.13ns INFO     cocotb.regression                  test_major_serial.test_uart_rx_exact_programmable_divider_boundaries passed
+78963387.13ns INFO     cocotb.regression                  running test_major_serial.test_spi_tx_exact_bit_sequence (133/140)
+                                                            Verify exact SPI TX data in all four modes and both bit orders.
+79123788.13ns INFO     cocotb.tb                          Mode 0 MSB-first PASS: CPOL=0 CPHA=0 bits=[1, 0, 0, 1, 0, 1, 1, 0]
+79284188.13ns INFO     cocotb.tb                          Mode 0 LSB-first PASS: CPOL=0 CPHA=0 bits=[0, 1, 1, 0, 1, 0, 0, 1]
+79444588.13ns INFO     cocotb.tb                          Mode 1 MSB-first PASS: CPOL=0 CPHA=1 bits=[1, 0, 0, 1, 0, 1, 1, 0]
+79604988.13ns INFO     cocotb.tb                          Mode 1 LSB-first PASS: CPOL=0 CPHA=1 bits=[0, 1, 1, 0, 1, 0, 0, 1]
+79765388.13ns INFO     cocotb.tb                          Mode 2 MSB-first PASS: CPOL=1 CPHA=0 bits=[1, 0, 0, 1, 0, 1, 1, 0]
+79925788.13ns INFO     cocotb.tb                          Mode 2 LSB-first PASS: CPOL=1 CPHA=0 bits=[0, 1, 1, 0, 1, 0, 0, 1]
+80086188.13ns INFO     cocotb.tb                          Mode 3 MSB-first PASS: CPOL=1 CPHA=1 bits=[1, 0, 0, 1, 0, 1, 1, 0]
+80246588.13ns INFO     cocotb.tb                          Mode 3 LSB-first PASS: CPOL=1 CPHA=1 bits=[0, 1, 1, 0, 1, 0, 0, 1]
+80246588.13ns INFO     cocotb.regression                  test_major_serial.test_spi_tx_exact_bit_sequence passed
+80246588.13ns INFO     cocotb.regression                  running test_major_serial.test_spi_clock_stretch_external_hold_and_release (134/140)
+                                                            Verify SPI pauses while external hardware holds SCLK low.
+80420709.13ns INFO     cocotb.tb                          SPI CLOCK STRETCH PASS: external LOW held SCLK, transfer completed despite external SCLK being held LOW.
+80420709.13ns INFO     cocotb.regression                  test_major_serial.test_spi_clock_stretch_external_hold_and_release passed
+80420709.13ns INFO     cocotb.regression                  running test_major_serial.test_spi_clock_stretch_cpol1_external_hold_and_release (135/140)
+                                                            Verify CPOL=1 SPI pauses while external hardware holds SCLK low.
+80594830.13ns INFO     cocotb.tb                          SPI CPOL=1 CLOCK STRETCH PASS: external LOW held SCLK, phase and bit count remained frozen, transfer resumed on release.
+80594830.13ns INFO     cocotb.regression                  test_major_serial.test_spi_clock_stretch_cpol1_external_hold_and_release passed
+80594830.13ns INFO     cocotb.regression                  running test_major_serial.test_spi_clock_stretch_late_phase_long_hold (136/140)
+                                                            Verify late-phase SPI stretching during a long external hold.
+80807351.14ns INFO     cocotb.tb                          SPI LATE-PHASE LONG-HOLD PASS: external LOW held SCLK, phase and bit count remained frozen, transfer resumed on release.
+80807351.14ns INFO     cocotb.regression                  test_major_serial.test_spi_clock_stretch_late_phase_long_hold passed
+80807351.14ns INFO     cocotb.regression                  running test_major_serial.test_spi_clock_stretch_disabled_ignores_external_hold (137/140)
+                                                            Verify SPI continues when external SCLK is held LOW but stretching is disabled.
+80981032.14ns INFO     cocotb.tb                          SPI STRETCH-DISABLED PASS: external LOW held SCLK, phase and bit count remained frozen, transfer resumed on release.
+80981032.14ns INFO     cocotb.regression                  test_major_serial.test_spi_clock_stretch_disabled_ignores_external_hold passed
+80981032.14ns INFO     cocotb.regression                  running test_major_serial.test_spi_clock_stretch_multiple_transfer_positions (138/140)
+                                                            Verify SPI stretching at early, middle, and late bit positions.
+81158353.14ns INFO     cocotb.tb                          SPI MULTI-POSITION STRETCH PASS: early, middle, and late holds all froze the transfer and allowed successful recovery.
+81158353.14ns INFO     cocotb.regression                  test_major_serial.test_spi_clock_stretch_multiple_transfer_positions passed
+81158353.14ns INFO     cocotb.regression                  running test_major_serial.test_spi_clock_stretch_variable_hold_durations (139/140)
+                                                            Verify SPI stretching across short, medium, and long external holds.
+81336794.14ns INFO     cocotb.tb                          SPI VARIABLE-DURATION STRETCH PASS: 1, 19, and 257-cycle holds recovered successfully.
+81336794.14ns INFO     cocotb.regression                  test_major_serial.test_spi_clock_stretch_variable_hold_durations passed
+81336794.14ns INFO     cocotb.regression                  running test_major_serial.test_spi_clock_stretch_cpha1_both_polarities (140/140)
+                                                            Verify CPHA=1 stretching for SPI modes 1 and 3.
+81512675.14ns INFO     cocotb.tb                          SPI CPHA=1 STRETCH PASS: mode 1 (CPOL=0, CPHA=1)
+81688555.14ns INFO     cocotb.tb                          SPI CPHA=1 STRETCH PASS: mode 3 (CPOL=1, CPHA=1)
+81688555.14ns INFO     cocotb.tb                          SPI CPHA=1 STRETCH PASS: both CPOL polarities verified.
+81688555.14ns INFO     cocotb.regression                  test_major_serial.test_spi_clock_stretch_cpha1_both_polarities passed
+81688555.14ns INFO     cocotb.regression                  **********************************************************************************************************************************
+                                                        ** TEST                                                                      STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        **********************************************************************************************************************************
+                                                        ** test.test_reset_and_safe_pin_state                                         PASS         380.00           0.01      53230.06  **
+                                                        ** test.test_loader_idle_state                                                PASS         600.00           0.00     156804.08  **
+                                                        ** test.test_spi_write_and_readback                                           PASS       36520.00           0.10     358790.02  **
+                                                        ** test.test_spi_invalid_crc                                                  PASS       24480.00           0.08     291731.28  **
+                                                        ** test.test_spi_unknown_command                                              PASS       24480.00           0.07     338364.97  **
+                                                        ** test.test_spi_out_of_range_address                                         PASS      205080.00           0.46     443110.77  **
+                                                        ** test.test_spi_write_cpu_rejected                                           PASS       24480.00           0.06     433984.85  **
+                                                        ** test.test_commit_start_write_protection_stop                               PASS      120800.00           0.50     240139.61  **
+                                                        ** test.test_instruction_fetch_exactly_once                                   PASS       60840.00           0.25     245752.53  **
+                                                        ** test.test_halt_at_final_memory_address                                     PASS       48960.00           0.11     435300.56  **
+                                                        ** test.test_illegal_pin_does_not_write                                       PASS       48601.00           0.11     446681.24  **
+                                                        ** test.test_shift_error_does_not_commit_data                                 PASS       60800.00           0.14     426007.26  **
+                                                        ** test.test_csr_event_priority_over_clear                                    PASS         581.00           0.00     197982.49  **
+                                                        ** test.test_timer_counter_behaviour                                          PASS         761.00           0.00     246929.52  **
+                                                        ** test.test_clock_divider_and_delay                                          PASS         821.00           0.00     252508.86  **
+                                                        ** test.test_pin_controller_behaviour                                         PASS         544.00           0.00     164898.35  **
+                                                        ** test.test_alu_instruction_group                                            PASS      157960.00           0.35     449875.78  **
+                                                        ** test.test_addi_signed_immediate                                            PASS      109800.00           0.23     484318.20  **
+                                                        ** test.test_jmp_call_ret                                                     PASS      158920.00           0.34     464296.01  **
+                                                        ** test.test_conditional_branches                                             PASS      219520.00           0.44     496822.05  **
+                                                        ** test.test_spi_short_frame_rejected_without_write                           PASS       58680.00           0.12     495598.92  **
+                                                        ** test.test_spi_overlong_frame_rejected_without_write                        PASS       60840.00           0.13     483329.67  **
+                                                        ** test.test_reset_command_clears_program_validity                            PASS       96720.00           0.21     450327.26  **
+                                                        ** test.test_spi_complete_response_alignment                                  PASS       72640.00           0.15     482068.40  **
+                                                        ** test.test_spi_last_valid_memory_address                                    PASS       48560.00           0.11     453411.93  **
+                                                        ** test.test_spi_read_command_rejected_during_run                             PASS       72640.00           0.16     457254.37  **
+                                                        ** test.test_spi_reset_invalidates_program_while_in_load                      PASS       72640.00           0.15     479122.91  **
+                                                        ** test.test_repeated_commit_start_stop_cycles                                PASS      722800.00           1.46     494627.89  **
+                                                        ** test.test_repeated_reset_during_run                                        PASS      963600.00           1.89     509660.20  **
+                                                        ** test.test_spi_loaded_program_executes_to_halt                              PASS       60600.00           0.13     451350.77  **
+                                                        ** test.test_spi_loaded_program_drives_uo_output                              PASS       72640.00           0.16     461119.35  **
+                                                        ** test.test_spi_loaded_reserved_pin_write_blocked                            PASS       84680.00           0.17     505065.71  **
+                                                        ** test.test_divider_restart_does_not_interrupt_active_delay                  PASS         501.00           0.00     278497.80  **
+                                                        ** test.test_write_after_commit_invalidates_program                           PASS      108760.00           0.23     468014.66  **
+                                                        ** test.test_stop_during_pending_instruction_fetch                            PASS       85260.00           0.19     456924.24  **
+                                                        ** test.test_loader_memory_integrity_across_run_stop_reset                    PASS      301400.00           0.64     468789.15  **
+                                                        ** test_major.test_major_cpu_io_csr_wait_bpin                                 PASS      182980.00           0.37     489518.70  **
+                                                        ** test_major.test_randomized_alu_reference_campaign                          PASS      716700.00           1.47     488384.92  **
+                                                        ** test_major.test_major_illegal_instruction_campaign                         PASS     4606000.00          12.32     373862.82  **
+                                                        ** test_major.test_major_csr_readback_and_reserved_addresses                  PASS      425780.00           0.97     439544.85  **
+                                                        ** test_major.test_major_csr_reset_defaults                                   PASS      425780.00           0.89     479619.51  **
+                                                        ** test_major.test_major_illegal_error_reset_and_recovery                     PASS      183140.00           0.36     502899.04  **
+                                                        ** test_major.test_major_cpu_reset_during_delay_wait                          PASS       61740.00           0.13     475760.32  **
+                                                        ** test_major.test_major_cpu_reset_during_waitpin                             PASS       62540.00           0.13     471368.94  **
+                                                        ** test_major.test_major_register_file_read_write_reset                       PASS      158660.00           0.35     451850.30  **
+                                                        ** test_major.test_major_waitr_zero_and_nonzero                               PASS       97560.00           0.27     366126.52  **
+                                                        ** test_major.test_major_delay_immediate_zero_and_nonzero                     PASS       85420.00           0.24     358783.84  **
+                                                        ** test_major.test_major_delay_one_cycle                                      PASS       61140.00           0.18     335779.56  **
+                                                        ** test_major.test_major_delay_maximum_4095                                   PASS      143140.00           0.38     374843.35  **
+                                                        ** test_major.test_major_pin_immediate_all_ports_and_operations               PASS      182540.00           0.37     494444.24  **
+                                                        ** test_major.test_major_pin_immediate_invalid_port_preserves_latches         PASS       97560.00           0.24     398233.80  **
+                                                        ** test_major.test_major_pin_register_all_ports_and_operations                PASS      473900.00           0.95     500512.13  **
+                                                        ** test_major.test_major_register_pin_invalid_encodings                       PASS      512520.00           1.46     350279.31  **
+                                                        ** test_major.test_major_in_uio_and_output_latches                            PASS       98360.00           0.21     463452.39  **
+                                                        ** test_major.test_major_bpin_p23_low_branch                                  PASS       73280.00           0.15     500798.86  **
+                                                        ** test_major.test_major_bpin_p23_high_branch                                 PASS       86220.00           0.18     489485.51  **
+                                                        ** test_major.test_major_bpin_high_level_branch                               PASS       86220.00           0.17     511395.93  **
+                                                        ** test_major.test_major_bpin_condition_false                                 PASS       61140.00           0.13     469382.86  **
+                                                        ** test_major.test_major_bpin_negative_offset                                 PASS       86660.00           0.19     468000.18  **
+                                                        ** test_major.test_major_bpin_invalid_pin_index                               PASS       61140.00           0.18     342632.93  **
+                                                        ** test_major.test_major_bpin_branch_target_overflow                          PASS     3132560.00           8.01     390918.93  **
+                                                        ** test_major.test_major_invalid_in_preserves_destination                     PASS       73280.00           0.17     431536.28  **
+                                                        ** test_major.test_major_in_sequential_pc_overflow                            PASS     3127220.00           6.41     487667.58  **
+                                                        ** test_major.test_major_waitpin_rising_edge                                  PASS       61940.00           0.13     475327.34  **
+                                                        ** test_major.test_major_waitpin_falling_edge                                 PASS       62140.00           0.14     458979.13  **
+                                                        ** test_major.test_major_waitpin_timeout                                      PASS      125400.00           0.33     380301.57  **
+                                                        ** test_major.test_major_waitpin_timeout_disabled                             PASS      111500.00           0.40     281328.19  **
+                                                        ** test_major.test_major_waitpin_sequential_pc_overflow                       PASS     3132800.00           6.53     480092.39  **
+                                                        ** test_major.test_major_nop_execution                                        PASS       97560.00           0.25     393197.64  **
+                                                        ** test_major.test_major_full_width_alu_reference_campaign                    PASS     1250860.00           3.30     378784.83  **
+                                                        ** test_major.test_major_control_flow_target_boundaries                       PASS     9568960.00          19.57     489045.98  **
+                                                        ** test_major.test_major_djnz_edge_values                                     PASS      219840.00           0.44     494887.36  **
+                                                        ** test_major.test_major_long_duration_cpu_execution_stress                   PASS      361161.00           0.79     454825.49  **
+                                                        ** test_major.test_major_waitpin_invalid_pin_index                            PASS       61140.00           0.13     474310.08  **
+                                                        ** test_major.test_major_conditional_branch_signed_offset_extremes            PASS      462200.00           0.96     483273.62  **
+                                                        ** test_major.test_major_movi_all_registers_and_byte_modes                    PASS      243240.00           0.49     499426.72  **
+                                                        ** test_major.test_major_csr_all_reserved_addresses                           PASS     1928240.00           3.80     507239.80  **
+                                                        ** test_major.test_i2c_open_drain_sda_scl_electrical_control                  PASS      189400.00           0.43     436136.99  **
+                                                        ** test_major.test_i2c_start_stop_conditions                                  PASS      219680.00           0.48     461269.64  **
+                                                        ** test_major.test_i2c_software_transmit_byte_and_slave_ack                   PASS      934520.00           2.05     455468.48  **
+                                                        ** test_major.test_i2c_software_multi_byte_transmission                       PASS     2315760.00           4.75     487567.85  **
+                                                        ** test_major.test_i2c_repeated_start_two_byte_transaction                    PASS     1713760.00           3.51     488133.88  **
+                                                        ** test_major.test_i2c_clock_stretching_waits_for_slave_release               PASS     1001980.00           2.04     492307.97  **
+                                                        ** test_major.test_i2c_bus_contention_prevention_and_recovery                 PASS      214340.00           0.44     486838.74  **
+                                                        ** test_major.test_i2c_bus_contention_and_recovery                            PASS      295080.00           0.63     468141.38  **
+                                                        ** test_major.test_major_waitpin_level_already_satisfied                      PASS       60940.00           0.14     433453.33  **
+                                                        ** test_major.test_major_mixed_instruction_integration_campaign               PASS      182540.00           0.35     521187.68  **
+                                                        ** test_major.test_major_mixed_instruction_sequence                           PASS      146120.00           0.29     507162.95  **
+                                                        ** test_major.test_major_instruction_memory_fetch_exactly_once                PASS       60840.00           0.13     482381.33  **
+                                                        ** test_major.test_major_timer_runs_during_spi_shift                          PASS      333801.00           0.69     483913.42  **
+                                                        ** test_major.test_major_timer_runs_during_long_delay                         PASS      119321.00           0.25     468443.02  **
+                                                        ** test_major.test_major_timer_runs_during_delay                              PASS      115321.00           0.26     449162.46  **
+                                                        ** test_major.test_major_spi_shift_then_delay                                 PASS      315601.00           0.76     415389.20  **
+                                                        ** test_major.test_major_timer_csr_load_clear_and_timeout_w1c                 PASS      295080.00           0.64     458156.53  **
+                                                        ** test_major.test_major_stop_during_delay_wait                               PASS       74220.00           0.16     478237.64  **
+                                                        ** test_major.test_major_halt_prevents_subsequent_execution                   PASS       62140.00           0.14     446797.84  **
+                                                        ** test_major.test_major_wait_states_hold_pc_and_resume                       PASS      139140.00           0.30     460351.45  **
+                                                        ** test_major.test_major_call_address_boundaries                              PASS     3181560.00           7.13     446524.23  **
+                                                        ** test_major.test_major_register_aliasing_and_dependency_chain               PASS      376780.00           0.79     477063.83  **
+                                                        ** test_major.test_major_spi_shift_rx_msb_16                                  PASS      285620.00           0.61     469585.38  **
+                                                        ** test_major_serial.test_spi_full_duplex_zero_rx                             PASS      111161.00           0.30     368789.96  **
+                                                        ** test_major_serial.test_spi_full_duplex_nonzero_rx                          PASS      136161.00           0.28     490917.17  **
+                                                        ** test_major_serial.test_spi_full_duplex_lsb_first_rx                        PASS      124041.00           0.24     521384.74  **
+                                                        ** test_major_serial.test_spi_all_cpol_cpha_modes                             PASS      593121.00           1.18     503798.19  **
+                                                        ** test_major_serial.test_spi_transfer_widths                                 PASS     2181121.00           4.39     497173.77  **
+                                                        ** test_major_serial.test_uart_tx_frame                                       PASS      122500.00           0.26     470547.70  **
+                                                        ** test_major_serial.test_uart_rx_frame                                       PASS      149180.00           0.30     498578.23  **
+                                                        ** test_major_serial.test_uart_rx_divider_variations                          PASS      296760.00           0.59     502274.75  **
+                                                        ** test_major_serial.test_uart_tx_divider_variations                          PASS      443260.00           0.94     469711.26  **
+                                                        ** test_major_serial.test_uart_rx_invalid_start_bit                           PASS      146260.00           0.31     467895.21  **
+                                                        ** test_major_serial.test_uart_rx_invalid_stop_bit                            PASS      149180.00           0.30     500786.13  **
+                                                        ** test_major_serial.test_uart_tx_back_to_back                                PASS      147620.00           0.29     506579.36  **
+                                                        ** test_major_serial.test_uart_tx_two_stop_bits                               PASS      122580.00           0.25     495345.86  **
+                                                        ** test_major_serial.test_uart_tx_abort_on_stop                               PASS      170540.00           0.38     447538.84  **
+                                                        ** test_major_serial.test_uart_rx_back_to_back                                PASS      176600.00           0.36     487810.80  **
+                                                        ** test_major_serial.test_uart_rx_abort_on_stop                               PASS      171500.00           0.37     469408.79  **
+                                                        ** test_major_serial.test_spi_abort_on_stop                                   PASS      159220.00           0.32     498746.55  **
+                                                        ** test_major_serial.test_spi_reset_during_transfer                           PASS      134700.00           0.26     518150.01  **
+                                                        ** test_major_serial.test_uart_tx_reset_during_transfer                       PASS      146420.00           0.28     521220.26  **
+                                                        ** test_major_serial.test_uart_rx_reset_during_reception                      PASS      146980.00           0.28     522405.70  **
+                                                        ** test_major_serial.test_shift_rejects_output_configured_din_all_uio_pins    PASS      879361.00           1.90     463911.67  **
+                                                        ** test_major_serial.test_shift_invalid_din_pin                               PASS       97801.00           0.19     504561.55  **
+                                                        ** test_major_serial.test_shift_reserved_sclk_pin                             PASS       97801.00           0.19     511522.66  **
+                                                        ** test_major_serial.test_shift_duplicate_output_pins                         PASS       97801.00           0.19     504351.86  **
+                                                        ** test_major_serial.test_shift_recovers_after_invalid_pin_configuration      PASS      207801.00           0.47     444679.66  **
+                                                        ** test_major_serial.test_pin_ownership_blocks_cpu_write_during_shift         PASS      136101.00           0.27     499567.73  **
+                                                        ** test_major_serial.test_cpu_reset_during_pending_fetch                      PASS      229621.00           0.48     480409.14  **
+                                                        ** test_major_serial.test_spi_uart_spi_switch                                 PASS      257180.00           0.57     448094.12  **
+                                                        ** test_major_serial.test_spi_dynamic_pin_reassignment                        PASS      219920.00           0.47     467747.96  **
+                                                        ** test_major_serial.test_spi_exact_programmable_divider_timing               PASS     3470541.00           7.85     441972.48  **
+                                                        ** test_major_serial.test_uart_tx_exact_programmable_divider_boundaries       PASS     8784840.00          15.41     570033.91  **
+                                                        ** test_major_serial.test_uart_rx_exact_programmable_divider_boundaries       PASS     8784120.00          15.00     585559.09  **
+                                                        ** test_major_serial.test_spi_tx_exact_bit_sequence                           PASS     1283201.00           2.69     477727.92  **
+                                                        ** test_major_serial.test_spi_clock_stretch_external_hold_and_release         PASS      174121.00           0.37     469937.95  **
+                                                        ** test_major_serial.test_spi_clock_stretch_cpol1_external_hold_and_release   PASS      174121.00           0.40     432820.27  **
+                                                        ** test_major_serial.test_spi_clock_stretch_late_phase_long_hold              PASS      212521.00           0.42     508963.80  **
+                                                        ** test_major_serial.test_spi_clock_stretch_disabled_ignores_external_hold    PASS      173681.00           0.36     482312.45  **
+                                                        ** test_major_serial.test_spi_clock_stretch_multiple_transfer_positions       PASS      177321.00           0.35     500751.71  **
+                                                        ** test_major_serial.test_spi_clock_stretch_variable_hold_durations           PASS      178441.00           0.37     482907.00  **
+                                                        ** test_major_serial.test_spi_clock_stretch_cpha1_both_polarities             PASS      351761.00           0.72     489794.79  **
+                                                        **********************************************************************************************************************************
+                                                        ** TESTS=140 PASS=140 FAIL=0 SKIP=0                                                   81688555.14         170.93     477895.29  **
+                                                        **********************************************************************************************************************************
+FST info: dumpfile tb.fst opened for output.

@@ -1,6 +1,7 @@
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, RisingEdge, Timer
+from cocotb.handle import Force, Release
 
 from test import reset_dut, make_frame, spi_frame, response_status
 
@@ -338,13 +339,13 @@ async def test_spi_all_cpol_cpha_modes(dut):
 
 @cocotb.test()
 async def test_spi_transfer_widths(dut):
-    """Verify SPI transfers at 1, 4, 8, 12 and 16 bits."""
+    """Verify SPI transfers at every width from 1 through 16 bits."""
 
     cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
 
     test_value = 0xA5C3
 
-    for width in [1, 4, 8, 12, 16]:
+    for width in range(1, 17):
         shift_instruction = (
             0xC000 | 0x0400 | 0x0080 | ((width - 1) << 3)
         )
@@ -1162,6 +1163,30 @@ async def test_uart_tx_abort_on_stop(dut):
         "Shift engine did not return to IDLE after STOP"
     )
 
+    assert int(shift.dout_active_o.value) == 0, (
+        "UART TX data output remained active after STOP"
+    )
+
+    assert (int(dut.user_project.sh_drive_mask.value) & 0x0002) == 0, (
+        "UART TX did not release its DOUT pin P9 after STOP"
+    )
+
+    released_output = (int(dut.uo_out.value) >> 1) & 1
+
+    await ClockCycles(dut.clk, 32)
+
+    assert int(shift.busy_o.value) == 0, (
+        "UART TX unexpectedly restarted after STOP"
+    )
+
+    assert int(dut.user_project.sh_drive_mask.value) == 0, (
+        "SHIFT reclaimed a pin after UART TX STOP"
+    )
+
+    assert ((int(dut.uo_out.value) >> 1) & 1) == released_output, (
+        "UART TX output changed after STOP instead of remaining released"
+    )
+
     # Read loader status in a subsequent frame.
     response = await spi_frame(dut, make_frame(cmd=0x00))
     status = response_status(response)
@@ -1342,6 +1367,24 @@ async def test_uart_rx_abort_on_stop(dut):
         "Shift engine did not return to IDLE after STOP"
     )
 
+    assert int(shift.dout_active_o.value) == 0, (
+        "UART RX unexpectedly retained data-output ownership after STOP"
+    )
+
+    await ClockCycles(dut.clk, 32)
+
+    assert int(shift.busy_o.value) == 0, (
+        "UART RX unexpectedly restarted after STOP"
+    )
+
+    assert int(shift.state.value) == 0, (
+        "UART RX left IDLE after STOP"
+    )
+
+    assert reg_value(dut, 3) == 0x0000, (
+        "UART RX destination register did not return to its reset value after STOP"
+    )
+
     response = await spi_frame(dut, make_frame(cmd=0x00))
     status = response_status(response)
 
@@ -1420,6 +1463,25 @@ async def test_spi_abort_on_stop(dut):
         "SPI data output remained active after STOP"
     )
 
+    assert int(dut.user_project.sh_drive_mask.value) == 0, (
+        "SPI did not release all SHIFT-owned pins after STOP"
+    )
+
+    await ClockCycles(dut.clk, 32)
+
+    assert int(shift.busy_o.value) == 0, (
+        "SPI unexpectedly restarted after STOP"
+    )
+    assert int(shift.state.value) == 0, (
+        "SPI shift engine left IDLE after STOP"
+    )
+    assert int(shift.sclk_active_o.value) == 0, (
+        "SPI clock unexpectedly became active after STOP"
+    )
+    assert int(shift.dout_active_o.value) == 0, (
+        "SPI data output unexpectedly became active after STOP"
+    )
+
     response = await spi_frame(dut, make_frame(cmd=0x00))
     status = response_status(response)
 
@@ -1434,20 +1496,20 @@ async def test_spi_abort_on_stop(dut):
 
 @cocotb.test()
 async def test_spi_reset_during_transfer(dut):
-    """Verify external reset terminates an active SPI transfer."""
+    """Verify reset terminates an active SPI transfer and CPU execution."""
 
     cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
 
     words = [
-        0x12FF,  # SH_DIV = 255: slow SPI clock
-        0xD210,  # CSRW R1, SH_DIV
-        0x1228,  # SH_PINS low byte
-        0x1341,  # SH_PINS high byte -> 0x4128
-        0xD230,  # CSRW R1, SH_PINS
-        0x1400,  # R2 low byte = 0
-        0x1500,  # R2 high byte = 0
-        0xC4F8,  # SHIFT R2, MSB first, width 16
-        0x0100,  # HALT
+        0x12FF,
+        0xD210,
+        0x1228,
+        0x1341,
+        0xD230,
+        0x1400,
+        0x1500,
+        0xC4F8,
+        0x0100,
     ]
 
     await load_and_start(dut, words, initial_uio=0x01)
@@ -1467,41 +1529,42 @@ async def test_spi_reset_during_transfer(dut):
 
     await ClockCycles(dut.clk, 40)
 
-    assert int(shift.busy_o.value) == 1, (
-        "SPI transfer completed before reset"
+    assert int(shift.busy_o.value) == 1
+    assert int(core.state.value) == 3, (
+        "CPU was not in ST_SHIFT during the active SPI transfer."
     )
+    assert int(core.busy_o.value) == 1
+    assert int(core.done_o.value) == 0
+    assert int(core.error_o.value) == 0
 
-    dut._log.info("SPI active; asserting external reset")
+    dut._log.info("CPU ST_SHIFT active; asserting hardware reset.")
 
     dut.rst_n.value = 0
     await ClockCycles(dut.clk, 10)
 
-    assert int(shift.busy_o.value) == 0, (
-        "SPI shift engine remained busy during reset"
-    )
-    assert int(shift.state.value) == 0, (
-        "SPI shift engine did not return to IDLE during reset"
-    )
-    assert int(shift.sclk_active_o.value) == 0, (
-        "SPI clock remained active during reset"
-    )
-    assert int(shift.dout_active_o.value) == 0, (
-        "SPI data output remained active during reset"
-    )
+    assert int(shift.busy_o.value) == 0
+    assert int(shift.state.value) == 0
+    assert int(shift.sclk_active_o.value) == 0
+    assert int(shift.dout_active_o.value) == 0
+
+    assert int(core.state.value) == 0
+    assert int(core.pc.value) == 0
+    assert int(core.busy_o.value) == 0
+    assert int(core.done_o.value) == 0
+    assert int(core.error_o.value) == 0
 
     dut.rst_n.value = 1
     await ClockCycles(dut.clk, 12)
 
-    assert int(shift.busy_o.value) == 0, (
-        "SPI shift engine restarted unexpectedly after reset release"
-    )
-    assert int(core.busy_o.value) == 0, (
-        "I/O core restarted unexpectedly after reset release"
-    )
+    assert int(shift.busy_o.value) == 0
+    assert int(core.state.value) == 0
+    assert int(core.pc.value) == 0
+    assert int(core.busy_o.value) == 0
+    assert int(core.done_o.value) == 0
+    assert int(core.error_o.value) == 0
 
     dut._log.info(
-        "SPI RESET PASS: external reset terminated the active transfer "
-        "and the design remained idle after reset release"
+        "SPI RESET PASS: CPU ST_SHIFT and SPI engine reset correctly."
     )
 
 
@@ -1720,6 +1783,22 @@ async def run_pin_configuration_error(dut, sh_pins, shift_instruction):
         "Core remained busy after pin configuration error"
     )
 
+    # The CPU must not terminate while the SHIFT engine still owns resources.
+    shift = dut.user_project.u_shift
+
+    assert int(shift.busy_o.value) == 0, (
+        "SHIFT engine remained busy after configuration-error termination"
+    )
+    assert int(dut.user_project.sh_drive_mask.value) == 0, (
+        "SHIFT engine did not release all pin ownership after configuration error"
+    )
+    assert int(shift.sclk_active_o.value) == 0, (
+        "SCLK remained active after configuration-error termination"
+    )
+    assert int(shift.dout_active_o.value) == 0, (
+        "DOUT remained active after configuration-error termination"
+    )
+
     # The error must be recorded as SHIFT_ERR, not ILLEGAL.
     sticky = int(dut.user_project.u_csr.sticky.value)
     assert sticky & 0x08, f"SHIFT_ERR was not recorded; sticky=0x{sticky:02X}"
@@ -1731,6 +1810,59 @@ async def run_pin_configuration_error(dut, sh_pins, shift_instruction):
     if shift_instruction == 0xC738:
         assert reg_value(dut, 2) == 0x005A, (
             f"Failed RX modified R2: expected 0x005A, got 0x{reg_value(dut, 2):04X}"
+        )
+
+
+@cocotb.test()
+async def test_shift_rejects_output_configured_din_all_uio_pins(dut):
+    """Reject every UIO pin configured as output when selected as DIN."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    for index in range(8):
+        din_pin = 16 + index
+        sh_pins = 8 | (9 << 5) | (din_pin << 10)
+
+        words = [
+            0x6E00 | (1 << index),          # Configure this UIO pin as output.
+            0x1200 | (sh_pins & 0xFF),      # SH_PINS low byte.
+            0x1300 | ((sh_pins >> 8) & 0xFF),  # SH_PINS high byte.
+            0xD230,                          # CSRW R1, SH_PINS.
+            0x145A,                           # R2 sentinel.
+            0xC738,                           # RX SHIFT R2.
+            0x0100,                           # HALT must not execute.
+        ]
+
+        await load_and_start(dut, words)
+
+        for _ in range(1000):
+            if core_done(dut):
+                break
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+        assert core_done(dut) == 1, (
+            f"DIN P{din_pin}: core did not terminate"
+        )
+        assert core_error(dut) == 1, (
+            f"DIN P{din_pin}: output-configured DIN was not rejected"
+        )
+        assert int(dut.user_project.u_csr.sticky.value) & 0x08, (
+            f"DIN P{din_pin}: SHIFT_ERR was not recorded"
+        )
+        assert int(dut.user_project.u_shift.busy_o.value) == 0, (
+            f"DIN P{din_pin}: SHIFT engine remained busy"
+        )
+        assert int(dut.user_project.sh_drive_mask.value) == 0, (
+            f"DIN P{din_pin}: SHIFT retained pin ownership"
+        )
+        assert reg_value(dut, 2) == 0x005A, (
+            f"DIN P{din_pin}: failed RX modified destination register"
+        )
+
+        dut._log.info(
+            "DIN DIRECTION PASS: P%d rejected when configured as output",
+            din_pin,
         )
 
 
@@ -1753,3 +1885,2010 @@ async def test_shift_duplicate_output_pins(dut):
     """Assigning SCLK and DOUT to P8 must fail-stop a TX SHIFT."""
     # SCLK=P8, DOUT=P8, DIN=P16
     await run_pin_configuration_error(dut, 0x4108, 0xC438)
+
+@cocotb.test()
+async def test_shift_recovers_after_invalid_pin_configuration(dut):
+    """Reset after invalid pin configuration and complete a valid SPI SHIFT."""
+
+    # First, deliberately trigger an invalid DIN configuration.
+    await run_pin_configuration_error(dut, 0x6128, 0xC738)
+
+    assert core_done(dut) == 1
+    assert core_error(dut) == 1
+
+    # load_and_start resets the design before loading the valid program.
+    # SCLK=P8, DOUT=P9, DIN=P16; receive input held low.
+    words = [
+        0x1228,
+        0x1341,
+        0xD230,
+        0x1400,
+        0x15A5,
+        0xC4B8,
+        0x0100,
+    ]
+
+    await load_and_start(dut, words, initial_uio=0)
+
+    # Allow the valid transfer and HALT to complete.
+    for _ in range(500):
+        if core_done(dut):
+            break
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    assert core_done(dut) == 1, "Valid SHIFT did not complete after reset"
+    assert core_error(dut) == 0, "Stale SHIFT error remained after reset"
+
+    assert reg_value(dut, 2) == 0x0000, (
+        f"Valid SPI RX returned 0x{reg_value(dut, 2):04X}, expected 0x0000"
+    )
+
+    shift = dut.user_project.u_shift
+
+    assert int(shift.busy_o.value) == 0, (
+        "SHIFT engine remained busy after recovery transfer"
+    )
+    assert int(dut.user_project.sh_drive_mask.value) == 0, (
+        "SHIFT pins were not released after recovery transfer"
+    )
+    assert int(shift.sclk_active_o.value) == 0, (
+        "SCLK remained active after recovery transfer"
+    )
+    assert int(shift.dout_active_o.value) == 0, (
+        "DOUT remained active after recovery transfer"
+    )
+
+    dut._log.info(
+        "SHIFT RECOVERY PASS: invalid configuration reset successfully; "
+        "subsequent valid SPI transfer completed without error"
+    )
+
+
+@cocotb.test()
+async def test_pin_ownership_blocks_cpu_write_during_shift(dut):
+    """Verify shift ownership blocks conflicting UO writes."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    # Initialise UO to 0x03.
+    # Configure SCLK=P8 and DOUT=P9.
+    # Transmit 8 bits with a slow divider to keep SHIFT active.
+    words = [
+        0x6C03,  # WRITE UO = 0x03
+        0x1207,  # SH_DIV = 7
+        0xD210,  # CSRW R1, SH_DIV
+        0x1228,  # SH_PINS low byte
+        0x1341,  # SH_PINS high byte -> 0x4128
+        0xD230,  # CSRW R1, SH_PINS
+        0x14A5,  # R2 = 0x00A5
+        0xC4B8,  # SHIFT R2, MSB first, width 8
+        0x0100,  # HALT
+    ]
+
+    await load_and_start(dut, words)
+
+    top = dut.user_project
+    shift = top.u_shift
+    latches = top.u_latches
+    ownership = top.u_ownership
+    csr = top.u_csr
+
+    # Wait until the shift engine becomes active.
+    # This also gives the CPU time to execute the preceding
+    # WRITE UO and shift-configuration instructions.
+    started = False
+    for _ in range(200):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if int(shift.busy_o.value):
+            started = True
+            break
+
+    assert started, "SHIFT did not start"
+    # The CPU has now executed WRITE UO = 0x03.
+    assert int(latches.uo_lat_o.value) == 0x03, (
+        f"Initial UO write failed: "
+        f"uo_lat=0x{int(latches.uo_lat_o.value):02X}"
+    )
+
+    # Wait until both configured output pins are claimed.
+    claimed = False
+    for _ in range(30):
+        mask = int(top.sh_drive_mask.value)
+        if (mask & 0x0003) == 0x0003:
+            claimed = True
+            break
+
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    assert claimed, (
+        f"Shift did not claim both P8/P9; "
+        f"sh_drive_mask=0x{int(top.sh_drive_mask.value):04X}"
+    )
+
+    # Inject a competing UO WRITE of zero directly at the latch interface.
+    # P8 and P9 must remain unchanged because SHIFT owns them.
+    latches.wr_valid_i.value = Force(1)
+    latches.wr_port_i.value = Force(0)
+    latches.wr_op_i.value = Force(3)
+    latches.wr_data_i.value = Force(0x00)
+
+    await Timer(1, unit="ns")
+
+    # The attempted write overlaps the two shift-owned pins.
+    assert int(ownership.conflict_o.value) == 1, (
+        "Ownership conflict was not detected"
+    )
+
+    # Bits 0 and 1 are blocked; unclaimed bits are granted.
+    assert (int(ownership.grant_mask_o.value) & 0x0003) == 0
+
+    await RisingEdge(dut.clk)
+    await Timer(1, unit="ns")
+
+    # The shift-owned latch bits must retain their original values.
+    assert int(latches.uo_lat_o.value) == 0x03, (
+        f"Shift-owned pins were modified: "
+        f"uo_lat=0x{int(latches.uo_lat_o.value):02X}"
+    )
+
+    # Confirm the conflict was recorded in the CSR sticky flags.
+    assert int(csr.sticky.value) & 0x02, (
+        "PIN ownership conflict was not recorded in CSR sticky flags"
+    )
+
+    # Release the injected request.
+    latches.wr_valid_i.value = Release()
+    latches.wr_port_i.value = Release()
+    latches.wr_op_i.value = Release()
+    latches.wr_data_i.value = Release()
+
+    # Wait for the shift operation to finish.
+    finished = False
+    for _ in range(300):
+        if not int(shift.busy_o.value):
+            finished = True
+            break
+
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    assert finished, "SHIFT did not finish"
+
+    # SCLK ownership is intentionally retained for one extra clock
+    # so its final idle polarity reaches the physical output pin.
+    for _ in range(3):
+        if (int(top.sh_drive_mask.value) & 0x0003) == 0:
+            break
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    assert (int(top.sh_drive_mask.value) & 0x0003) == 0, (
+        "Shift ownership was not released after the SCLK release cycle"
+    )
+
+    # Repeat the same UO write after ownership is released.
+    latches.wr_valid_i.value = Force(1)
+    latches.wr_port_i.value = Force(0)
+    latches.wr_op_i.value = Force(3)
+    latches.wr_data_i.value = Force(0x00)
+
+    await RisingEdge(dut.clk)
+    await Timer(1, unit="ns")
+
+    assert int(latches.uo_lat_o.value) == 0x00, (
+        "UO write remained blocked after shift ownership was released"
+    )
+
+    # Release all forced inputs.
+    latches.wr_valid_i.value = Release()
+    latches.wr_port_i.value = Release()
+    latches.wr_op_i.value = Release()
+    latches.wr_data_i.value = Release()
+
+    dut._log.info(
+        "PIN ownership arbitration during active SHIFT PASSED"
+    )
+
+@cocotb.test()
+async def test_cpu_reset_during_pending_fetch(dut):
+    """Reset the CPU after it issues a fetch but before IMEM samples it."""
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    # NOPs keep the CPU active long enough to catch a fetch request.
+    await load_and_start(dut, [0x0000] * 16 + [0x0100])
+
+    core = dut.user_project.u_core
+    imem = dut.user_project.u_imem
+    fetch_caught = False
+
+    for _ in range(100):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+        if (int(core.state.value) == 0
+                and int(core.fetch_pending.value) == 1
+                and int(core.imem_en_o.value) == 1):
+            fetch_caught = True
+            break
+
+    assert fetch_caught, "CPU did not enter a pending instruction fetch"
+    assert int(core.busy_o.value) == 1, "CPU was not busy before fetch reset"
+    assert int(imem.rvalid_o.value) == 0, (
+        "Instruction memory response was already valid; fetch was not pending"
+    )
+
+    # Assert reset before another rising edge can sample imem_en.
+    dut.rst_n.value = 0
+    await Timer(1, unit="ns")
+
+    assert int(core.state.value) == 0, "CPU state did not reset to ST_FETCH"
+    assert int(core.pc.value) == 0, "Program counter did not reset to zero"
+    assert int(core.fetch_pending.value) == 0, "Fetch-pending flag survived reset"
+    assert int(core.imem_en_o.value) == 0, "Instruction-memory enable survived reset"
+    assert int(core.busy_o.value) == 0, "CPU busy flag survived reset"
+    assert int(core.done_o.value) == 0, "CPU done flag was not cleared by reset"
+    assert int(core.error_o.value) == 0, "CPU error flag was not cleared by reset"
+
+    await ClockCycles(dut.clk, 5)
+    assert int(imem.rvalid_o.value) == 0, (
+        "Instruction-memory response-valid was not held clear during reset"
+    )
+
+    # Allow the reset synchronizer and engine reset to recover.
+    dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 15)
+    await Timer(1, unit="ns")
+
+    assert int(core.state.value) == 0, "CPU left reset state without a new start"
+    assert int(core.pc.value) == 0, "CPU PC changed after interrupted fetch reset"
+    assert int(core.fetch_pending.value) == 0, (
+        "Interrupted fetch unexpectedly resumed after reset"
+    )
+    assert int(core.imem_en_o.value) == 0, (
+        "CPU issued an unexpected instruction fetch after reset"
+    )
+    assert int(core.busy_o.value) == 0, "CPU unexpectedly resumed after reset"
+
+    dut._log.info("CPU RESET DURING PENDING FETCH PASSED")
+
+
+
+@cocotb.test()
+async def test_spi_uart_spi_switch(dut):
+    """Switch SPI -> UART -> SPI in one loaded program, without reset."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    # SH_PINS: SCLK=P8, DOUT=P9, DIN=P16.
+    # SH_CFG[0]: 0=SPI, 1=UART.
+    # P16 is held low for both SPI receive phases.
+    words = [
+        0x6C03,  # Set CPU-latched P8/P9 levels high.
+        0x1228,  # MOVI R1, low byte 0x28
+        0x1341,  # MOVI R1, high byte 0x41 -> SH_PINS=0x4128
+        0xD230,  # CSRW R1, SH_PINS
+
+        0x1200,  # MOVI R1, SPI mode
+        0xD220,  # CSRW R1, SH_CFG
+
+        0x1400,  # MOVI R2, low byte 0x00
+        0x15A5,  # MOVI R2, high byte 0xA5 -> R2=0xA500
+        0xC4B8,  # SPI transfer 1: R2, MSB first, width 8
+
+        0x1201,  # MOVI R1, UART mode
+        0xD220,  # CSRW R1, SH_CFG
+
+        0x14A5,  # MOVI R2, 0x00A5
+        0xC438,  # UART TX: R2, LSB first, width 8
+
+        0x1200,  # MOVI R1, SPI mode again
+        0xD220,  # CSRW R1, SH_CFG
+
+        0x1400,  # Reload R2 low byte
+        0x15A5,  # Reload R2 high byte -> R2=0xA500
+        0xC4B8,  # SPI transfer 2: R2, MSB first, width 8
+
+        0x0100,  # HALT
+    ]
+
+    await load_and_start(dut, words)
+
+    shift = dut.user_project.u_shift
+    csr = dut.user_project.u_csr
+
+    async def wait_busy_high(description):
+        for _ in range(300):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+            if int(shift.busy_o.value):
+                return
+        assert False, f"{description}: shift engine did not start"
+
+    async def wait_busy_low(description):
+        for _ in range(300):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+            if not int(shift.busy_o.value):
+                return
+        assert False, f"{description}: shift engine did not finish"
+
+    async def measure_spi_transfer(description):
+        # P8 is uo_out[0]; P9 is uo_out[1].
+        previous = int(dut.uo_out.value)
+        previous_sclk = previous & 1
+        previous_dout = (previous >> 1) & 1
+        sclk_transitions = 0
+        dout_transitions = 0
+
+        while int(shift.busy_o.value):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+            current = int(dut.uo_out.value)
+            current_sclk = current & 1
+            current_dout = (current >> 1) & 1
+
+            if current_sclk != previous_sclk:
+                sclk_transitions += 1
+            if current_dout != previous_dout:
+                dout_transitions += 1
+
+            previous_sclk = current_sclk
+            previous_dout = current_dout
+
+        assert sclk_transitions >= 15, (
+            f"{description}: expected at least 15 SCLK transitions, "
+            f"observed {sclk_transitions}"
+        )
+        assert dout_transitions >= 4, (
+            f"{description}: insufficient DOUT activity: {dout_transitions}"
+        )
+
+        dut._log.info(
+            "%s: SCLK transitions=%d, DOUT transitions=%d",
+            description, sclk_transitions, dout_transitions
+        )
+
+    # --------------------------------------------------------
+    # Transfer 1: SPI
+    # --------------------------------------------------------
+    await wait_busy_high("SPI transfer 1")
+
+    assert (int(csr.sh_cfg.value) & 1) == 0, (
+        "First transfer did not use SPI configuration"
+    )
+
+    assert (int(dut.user_project.sh_drive_mask.value) & 0x0003) == 0x0003, (
+        "SPI transfer 1 did not claim both P8 and P9"
+    )
+
+    await measure_spi_transfer("SPI transfer 1")
+
+    # Allow the intentional one-cycle SCLK idle-level handoff to finish.
+    for _ in range(3):
+        if (int(dut.user_project.sh_drive_mask.value) & 0x0003) == 0:
+            break
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    assert (int(dut.user_project.sh_drive_mask.value) & 0x0003) == 0, (
+        "SPI transfer 1 did not release P8/P9 after the SCLK handoff"
+    )
+    assert (int(dut.uo_out.value) & 0x03) == 0x03, (
+        "CPU-latched P8/P9 levels were not restored after SPI transfer 1"
+    )
+
+    # --------------------------------------------------------
+    # Transfer 2: UART TX, with no SPI clock activity.
+    # --------------------------------------------------------
+    await wait_busy_high("UART transfer")
+
+    assert (int(dut.user_project.sh_drive_mask.value) & 0x0003) == 0x0002, (
+        "UART TX must claim P9 but release P8 to CPU control"
+    )
+    assert (int(dut.uo_out.value) & 0x01) == 1, (
+        "P8 did not retain its CPU-latched high level during UART TX"
+    )
+
+    assert (int(csr.sh_cfg.value) & 1) == 1, (
+        "Second transfer did not switch to UART configuration"
+    )
+
+    # Each UART bit is four system-clock cycles.
+    # Check P9 at the centre of each bit and ensure P8 remains static.
+    sclk_reference = int(dut.uo_out.value) & 1
+
+    async def uart_advance_and_check_sclk(cycles):
+        for _ in range(cycles):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+            current_sclk = int(dut.uo_out.value) & 1
+            assert current_sclk == sclk_reference, (
+                "SCLK changed during UART transfer; SPI clock was not "
+                "inactive in UART mode"
+            )
+
+    await uart_advance_and_check_sclk(2)
+    samples = [(int(dut.uo_out.value) >> 1) & 1]
+
+    # Eight data bits, LSB first.
+    for _ in range(8):
+        await uart_advance_and_check_sclk(4)
+        samples.append((int(dut.uo_out.value) >> 1) & 1)
+
+    # Stop bit.
+    await uart_advance_and_check_sclk(4)
+    samples.append((int(dut.uo_out.value) >> 1) & 1)
+
+    expected = [
+        0,                  # Start
+        1, 0, 1, 0, 0, 1, 0, 1,  # 0xA5, LSB first
+        1,                  # Stop
+    ]
+
+    assert samples == expected, (
+        f"UART frame mismatch: expected {expected}, got {samples}"
+    )
+
+    dut._log.info("UART transfer: exact 0xA5 frame verified; SCLK remained static")
+
+    await wait_busy_low("UART transfer")
+
+    assert (int(dut.user_project.sh_drive_mask.value) & 0x0003) == 0, (
+        "UART transfer did not release P8/P9"
+    )
+    assert (int(dut.uo_out.value) & 0x03) == 0x03, (
+        "CPU-latched P8/P9 levels were not restored after UART transfer"
+    )
+
+    # --------------------------------------------------------
+    # Transfer 3: return to SPI without reset or reload.
+    # --------------------------------------------------------
+    await wait_busy_high("SPI transfer 2")
+
+    assert (int(csr.sh_cfg.value) & 1) == 0, (
+        "Third transfer did not switch back to SPI configuration"
+    )
+
+    assert (int(dut.user_project.sh_drive_mask.value) & 0x0003) == 0x0003, (
+        "SPI transfer 2 did not reclaim P8/P9"
+    )
+
+    await measure_spi_transfer("SPI transfer 2")
+
+    # Allow the intentional one-cycle SCLK idle-level handoff to finish.
+    for _ in range(3):
+        if (int(dut.user_project.sh_drive_mask.value) & 0x0003) == 0:
+            break
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    assert (int(dut.user_project.sh_drive_mask.value) & 0x0003) == 0, (
+        "SPI transfer 2 did not release P8/P9 after the SCLK handoff"
+    )
+    assert (int(dut.uo_out.value) & 0x03) == 0x03, (
+        "CPU-latched P8/P9 levels were not restored after SPI transfer 2"
+    )
+    await wait_busy_low("SPI transfer 2")
+
+    # Allow the CPU to execute HALT.
+    await ClockCycles(dut.clk, 10)
+
+    assert core_done(dut) == 1, "SPI-UART-SPI program did not finish"
+    assert core_error(dut) == 0, "SPI-UART-SPI program reported an error"
+
+    dut._log.info(
+        "SPI -> UART -> SPI SWITCH TEST PASSED without reset or program reload"
+    )
+
+
+@cocotb.test()
+async def test_spi_dynamic_pin_reassignment(dut):
+    """Reassign SPI pins between transfers without resetting the device."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    words = [
+        0x6C03,  # CPU output latch: P8/P9 high.
+        0x1228,  # SH_PINS A low byte.
+        0x1341,  # SH_PINS A = 0x4128: SCLK=P8, DOUT=P9, DIN=P16.
+        0xD230,  # Write SH_PINS A.
+        0x1200,  # SPI mode.
+        0xD220,  # Write SH_CFG.
+        0x1400,  # R2 low byte.
+        0x15A5,  # R2 = 0xA500.
+        0xC4B8,  # SPI transfer A.
+
+        0x126A,  # SH_PINS B low byte.
+        0x1345,  # SH_PINS B = 0x456A: SCLK=P10, DOUT=P11, DIN=P17.
+        0xD230,  # Write SH_PINS B.
+        0x1400,  # Reload R2 low byte.
+        0x15A5,  # Reload R2 high byte.
+        0xC4B8,  # SPI transfer B.
+
+        0x0100,  # HALT.
+    ]
+
+    await load_and_start(dut, words)
+
+    top = dut.user_project
+    shift = top.u_shift
+    csr = top.u_csr
+
+    async def wait_for_transfer(description):
+        for _ in range(300):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+            if int(shift.busy_o.value):
+                return
+        assert False, f"{description}: SHIFT did not start"
+
+    async def monitor_transfer(description, expected_mask, old_mask):
+        previous = int(dut.uo_out.value)
+        sclk_transitions = 0
+        dout_transitions = 0
+
+        assert (int(top.sh_drive_mask.value) & 0xFFFF) == expected_mask, (
+            f"{description}: incorrect initial drive mask "
+            f"0x{int(top.sh_drive_mask.value):04X}; "
+            f"expected 0x{expected_mask:04X}"
+        )
+
+        # In both test configurations SCLK is the lower-numbered pin.
+        sclk_bit = (expected_mask & -expected_mask).bit_length() - 1
+        dout_bit = sclk_bit + 1
+
+        while int(shift.busy_o.value):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            current = int(dut.uo_out.value)
+            changed = previous ^ current
+
+            if (changed >> sclk_bit) & 1:
+                sclk_transitions += 1
+            if (changed >> dout_bit) & 1:
+                dout_transitions += 1
+
+            previous = current
+
+            mask = int(top.sh_drive_mask.value)
+            assert (mask & old_mask) == 0, (
+                f"{description}: old pin assignment unexpectedly claimed"
+            )
+
+        assert sclk_transitions >= 15, (
+            f"{description}: expected >=15 SCLK transitions, "
+            f"observed {sclk_transitions}"
+        )
+        assert dout_transitions >= 4, (
+            f"{description}: expected >=4 DOUT transitions, "
+            f"observed {dout_transitions}"
+        )
+
+        # SCLK ownership remains asserted for one extra clock to
+        # propagate the final idle polarity to the output pin.
+        for _ in range(3):
+            if int(top.sh_drive_mask.value) == 0:
+                break
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+        assert int(top.sh_drive_mask.value) == 0, (
+            f"{description}: drive mask did not clear after the SCLK handoff"
+        )
+
+        dut._log.info(
+            "%s passed: SCLK transitions=%d, DOUT transitions=%d",
+            description, sclk_transitions, dout_transitions
+        )
+
+    # Configuration A: P8/P9.
+    await wait_for_transfer("Configuration A")
+
+    assert int(csr.sh_pins.value) == 0x4128, (
+        f"Configuration A readback mismatch: 0x{int(csr.sh_pins.value):04X}"
+    )
+
+    await monitor_transfer(
+        "Configuration A (P8/P9)",
+        expected_mask=0x0003,
+        old_mask=0x0000
+    )
+
+    # Allow the CPU to execute the SH_PINS reassignment instructions.
+    reassigned = False
+    for _ in range(300):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+        if int(csr.sh_pins.value) == 0x456A:
+            reassigned = True
+            break
+
+    assert reassigned, (
+        f"CPU did not write new SH_PINS value; "
+        f"observed 0x{int(csr.sh_pins.value):04X}"
+    )
+
+    assert (int(top.sh_drive_mask.value) & 0x0003) == 0, (
+        "Old P8/P9 assignment was not released before transfer B"
+    )
+
+    # Configuration B: P10/P11.
+    await wait_for_transfer("Configuration B")
+
+    assert int(csr.sh_pins.value) == 0x456A, (
+        "Configuration B was not active during its transfer"
+    )
+
+    await monitor_transfer(
+        "Configuration B (P10/P11)",
+        expected_mask=0x000C,
+        old_mask=0x0003
+    )
+
+    await ClockCycles(dut.clk, 10)
+
+    assert core_done(dut) == 1, "Dynamic pin reassignment program did not finish"
+    assert core_error(dut) == 0, "Dynamic pin reassignment reported a CPU error"
+
+    dut._log.info("DYNAMIC SPI PIN REASSIGNMENT TEST PASSED")
+
+
+@cocotb.test()
+async def test_spi_exact_programmable_divider_timing(dut):
+    """Measure exact SPI half-periods across SH_DIV boundary values."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    # None means use the reset-default SH_DIV value.
+    # The expected effective divider is 1 when SH_DIV is written as zero.
+    cases = [
+        (None, 1, "reset default"),
+        (0,    1, "zero clamped to one"),
+        (1,    1, "minimum"),
+        (3,    3, "intermediate 3"),
+        (7,    7, "intermediate 7"),
+        (255,  255, "large"),
+        (65535, 65535, "maximum"),
+    ]
+
+    shift = dut.user_project.u_shift
+
+    for programmed_divider, effective_divider, label in cases:
+        words = []
+
+        # Program SH_DIV through the CPU and CSR.
+        if programmed_divider is not None:
+            words.append(0x1200 | (programmed_divider & 0xFF))
+
+            if programmed_divider > 0xFF:
+                words.append(0x1300 | ((programmed_divider >> 8) & 0xFF))
+
+            words.append(0xD210)  # CSRW R1, SH_DIV
+
+        words += [
+            0x1228,  # MOVI R1, low byte of SH_PINS
+            0x1341,  # MOVI R1, high byte of SH_PINS -> 0x4128
+            0xD230,  # CSRW R1, SH_PINS
+            0x1400,  # MOVI R2, zero transmit data
+            0xC480,  # SHIFT R2, SPI, MSB first, width 1
+            0x0100,  # HALT
+        ]
+
+        await load_and_start(dut, words)
+
+        # Wait until the one-bit SPI transfer becomes active.
+        started = False
+
+        for _ in range(200):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if int(shift.busy_o.value):
+                started = True
+                break
+
+        assert started, (
+            f"{label}: SPI transfer did not start"
+        )
+
+        # SCLK is P8, mapped to uo_out[0].
+        previous_sclk = int(dut.uo_out.value) & 1
+        transition_cycles = []
+        cycle = 0
+
+        # Two transitions are enough to measure one exact half-period.
+        # The maximum divider needs 131072 clock cycles for both transitions.
+        max_cycles = 2 * (effective_divider + 1) + 20
+
+        for _ in range(max_cycles):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+            cycle += 1
+
+            current_sclk = int(dut.uo_out.value) & 1
+
+            if current_sclk != previous_sclk:
+                transition_cycles.append(cycle)
+
+                if len(transition_cycles) == 2:
+                    break
+
+            previous_sclk = current_sclk
+
+        assert len(transition_cycles) == 2, (
+            f"{label}: expected two SCLK transitions, "
+            f"observed {len(transition_cycles)}"
+        )
+
+        measured_half_period = (
+            transition_cycles[1] - transition_cycles[0]
+        )
+        expected_half_period = effective_divider + 1
+
+        assert measured_half_period == expected_half_period, (
+            f"{label}: expected SPI half-period "
+            f"{expected_half_period} clocks, "
+            f"measured {measured_half_period}"
+        )
+
+        assert core_error(dut) == 0, (
+            f"{label}: core reported an error"
+        )
+
+        # For shorter settings, also verify normal transfer completion.
+        # The maximum-divider case intentionally stops after two edges.
+        if effective_divider != 65535:
+            finished = False
+
+            for _ in range(2000):
+                if core_done(dut):
+                    finished = True
+                    break
+
+                await RisingEdge(dut.clk)
+                await Timer(1, unit="ns")
+
+            assert finished, (
+                f"{label}: one-bit SPI transfer did not finish"
+            )
+
+        dut._log.info(
+            "SPI DIVIDER PASS: %s, programmed=%s, "
+            "effective=%d, measured half-period=%d clocks",
+            label,
+            str(programmed_divider),
+            effective_divider,
+            measured_half_period,
+        )
+
+
+@cocotb.test()
+async def test_uart_tx_exact_programmable_divider_boundaries(dut):
+    """Verify exact UART TX bit periods across SH_DIV boundaries."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    cases = [
+        (0,     1,     "zero clamped"),
+        (1,     1,     "minimum"),
+        (3,     3,     "divider 3"),
+        (7,     7,     "divider 7"),
+        (255,   255,   "divider 255"),
+        (65535, 65535, "maximum"),
+    ]
+
+    shift = dut.user_project.u_shift
+
+    for programmed, effective, label in cases:
+        words = [
+            0x1228,             # SH_PINS low byte
+            0x1341,             # SH_PINS high byte -> 0x4128
+            0xD230,             # CSRW R1, SH_PINS
+
+            0x1201,             # Asynchronous UART mode
+            0xD220,             # CSRW R1, SH_CFG
+
+            0x1200 | (programmed & 0xFF),
+        ]
+
+        if programmed > 0xFF:
+            words.append(0x1300 | ((programmed >> 8) & 0xFF))
+
+        words += [
+            0xD210,             # CSRW R1, SH_DIV
+            0x1401,             # R2 = 1
+            0xC400,             # SHIFT R2, TX, LSB first, width 1
+            0x0100,             # HALT
+        ]
+
+        await load_and_start(dut, words)
+
+        started = False
+        for _ in range(200):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+            if int(shift.busy_o.value):
+                started = True
+                break
+
+        assert started, f"{label}: UART TX did not start"
+
+        bit_period = 2 * (effective + 1)
+
+        # P9 is UART TX and maps to uo_out[1].
+        def tx_pin():
+            return (int(dut.uo_out.value) >> 1) & 1
+
+        # Start bit centre.
+        await ClockCycles(dut.clk, effective + 1)
+        await Timer(1, unit="ns")
+        samples = [tx_pin()]
+
+        # One data bit, followed by the stop bit.
+        await ClockCycles(dut.clk, bit_period)
+        await Timer(1, unit="ns")
+        samples.append(tx_pin())
+
+        await ClockCycles(dut.clk, bit_period)
+        await Timer(1, unit="ns")
+        samples.append(tx_pin())
+
+        assert samples == [0, 1, 1], (
+            f"{label}: expected start/data/stop [0, 1, 1], "
+            f"observed {samples}"
+        )
+
+        # Allow the stop bit and subsequent CPU HALT to complete.
+        await ClockCycles(dut.clk, effective + 20)
+
+        assert core_done(dut) == 1, (
+            f"{label}: UART TX did not complete"
+        )
+        assert core_error(dut) == 0, (
+            f"{label}: UART TX reported an error"
+        )
+
+        dut._log.info(
+            "UART TX DIVIDER PASS: %s, bit period %d clocks",
+            label, bit_period
+        )
+
+
+@cocotb.test()
+async def test_uart_rx_exact_programmable_divider_boundaries(dut):
+    """Verify UART RX across SH_DIV boundaries using one-bit frames."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    cases = [
+        (0,     1,     "zero clamped"),
+        (1,     1,     "minimum"),
+        (3,     3,     "divider 3"),
+        (7,     7,     "divider 7"),
+        (255,   255,   "divider 255"),
+        (65535, 65535, "maximum"),
+    ]
+
+    shift = dut.user_project.u_shift
+
+    for programmed, effective, label in cases:
+        words = [
+            0x1228,             # SH_PINS low byte
+            0x1341,             # SH_PINS high byte -> 0x4128
+            0xD230,             # CSRW R1, SH_PINS
+
+            0x1201,             # Asynchronous UART mode
+            0xD220,             # CSRW R1, SH_CFG
+
+            0x1200 | (programmed & 0xFF),
+        ]
+
+        if programmed > 0xFF:
+            words.append(0x1300 | ((programmed >> 8) & 0xFF))
+
+        words += [
+            0xD210,             # CSRW R1, SH_DIV
+            0x1600,             # R3 = 0
+            0xC700,             # SHIFT R3, RX, LSB first, width 1
+            0x0100,             # HALT
+        ]
+
+        # P8 / uio_in[0] is initially idle-high.
+        await load_and_start(dut, words, initial_uio=1)
+
+        started = False
+        for _ in range(200):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+            if int(shift.busy_o.value):
+                started = True
+                break
+
+        assert started, f"{label}: UART RX did not arm"
+
+        bit_period = 2 * (effective + 1)
+
+        # Drive a complete one-bit UART frame:
+        # start=0, data=1, stop=1.
+        dut.uio_in.value = 0
+        # Account for the two-stage input synchronizer and edge detection.
+        await ClockCycles(dut.clk, bit_period + 3)
+
+        dut.uio_in.value = 1
+        await ClockCycles(dut.clk, bit_period)
+
+        # Keep the stop bit high and allow the receiver to finish.
+        await ClockCycles(dut.clk, bit_period + 10)
+
+        assert core_done(dut) == 1, (
+            f"{label}: UART RX did not complete"
+        )
+        assert core_error(dut) == 0, (
+            f"{label}: UART RX reported an error"
+        )
+
+        received = reg_value(dut, 3)
+        assert received == 1, (
+            f"{label}: expected received value 1, "
+            f"got 0x{received:04X}"
+        )
+
+        dut._log.info(
+            "UART RX DIVIDER PASS: %s, bit period %d clocks",
+            label, bit_period
+        )
+
+
+@cocotb.test()
+async def test_spi_tx_exact_bit_sequence(dut):
+    """Verify exact SPI TX data in all four modes and both bit orders."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    # 0x96 is deliberately asymmetric: MSB and LSB sequences differ.
+    bit_orders = [
+        ("MSB-first", 0x00, 0x96, 0xC4B8,
+         [1, 0, 0, 1, 0, 1, 1, 0]),
+        ("LSB-first", 0x96, 0x00, 0xC438,
+         [0, 1, 1, 0, 1, 0, 0, 1]),
+    ]
+
+    for mode, cpol, cpha in [
+        (0, 0, 0),
+        (1, 0, 1),
+        (2, 1, 0),
+        (3, 1, 1),
+    ]:
+        cfg = (cpol << 1) | (cpha << 2)
+
+        for name, low_byte, high_byte, shift_instruction, expected in bit_orders:
+            words = [
+                0x1207,                 # SH_DIV = 7
+                0xD210,                 # CSRW R1, SH_DIV
+                0x1200 | cfg,           # SPI CPOL/CPHA configuration
+                0xD220,                 # CSRW R1, SH_CFG
+                0x1228,                 # SH_PINS low byte
+                0x1341,                 # SH_PINS = 0x4128
+                0xD230,                 # CSRW R1, SH_PINS
+                0x1400 | low_byte,      # R2 low byte
+                0x1500 | high_byte,     # R2 high byte
+                shift_instruction,     # SHIFT R2, 8 bits
+                0x0100,                 # HALT
+            ]
+
+            await load_and_start(dut, words, initial_uio=0)
+
+            # Wait until the shift engine has activated SCLK.
+            for _ in range(100):
+                await RisingEdge(dut.clk)
+                await Timer(1, unit="ns")
+                if int(dut.user_project.sh_sclk_active.value):
+                    break
+            else:
+                raise AssertionError(
+                    f"Mode {mode} {name}: SCLK never became active"
+                )
+
+            observed = []
+            initial_pins = int(dut.uo_out.value)
+            previous_sclk = initial_pins & 1
+            previous_dout = (initial_pins >> 1) & 1
+
+            for _ in range(800):
+                await RisingEdge(dut.clk)
+                await Timer(1, unit="ns")
+
+                pins = int(dut.uo_out.value)
+                current_sclk = pins & 1
+                dout = (pins >> 1) & 1
+
+                if current_sclk != previous_sclk:
+                    leading_edge = current_sclk != cpol
+
+                    # CPHA=0 samples on the leading edge.
+                    # CPHA=1 samples the value stable BEFORE the trailing edge.
+                    sample_edge = (
+                        leading_edge if cpha == 0 else not leading_edge
+                    )
+
+                    # Ignore GPIO transitions after the shift engine
+                    # releases SCLK ownership at the end of a transfer.
+                    sclk_owned = int(
+                        dut.user_project.sh_sclk_active.value
+                    )
+
+                    if sample_edge and sclk_owned:
+                        observed.append(
+                            dout if cpha == 0 else previous_dout
+                        )
+
+                previous_sclk = current_sclk
+                previous_dout = dout
+
+                if core_done(dut):
+                    break
+
+            label = f"Mode {mode} {name}"
+
+            assert core_done(dut) == 1, (
+                f"{label}: CPU program did not finish"
+            )
+            assert core_error(dut) == 0, (
+                f"{label}: CPU reported an error"
+            )
+            assert observed == expected, (
+                f"{label}: TX mismatch; expected {expected}, "
+                f"observed {observed}"
+            )
+
+            dut._log.info(
+                "%s PASS: CPOL=%d CPHA=%d bits=%s",
+                label, cpol, cpha, observed,
+            )
+
+
+@cocotb.test()
+async def test_spi_clock_stretch_external_hold_and_release(dut):
+    """Verify SPI pauses while external hardware holds SCLK low."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    words = [
+        0x1201,  # PIN_OD: enable open-drain on UIO0
+        0xD200,  # CSRW R1, PIN_OD
+
+        0x1207,  # SH_DIV = 7
+        0xD210,  # CSRW R1, SH_DIV
+
+        0x1208,  # SH_CFG: SPI mode, stretch enabled
+        0xD220,  # CSRW R1, SH_CFG
+
+        0x1230,  # SH_PINS low byte
+        0x1301,  # SH_PINS = 0x0130: SCLK=UIO0, DOUT=UO1, DIN=UI0
+        0xD230,  # CSRW R1, SH_PINS
+
+        0x15A5,  # R2 = 0xA500
+        0xC4B8,  # SHIFT R2, MSB-first, 8 bits
+        0x0100,  # HALT
+    ]
+
+    # UIO0 initially HIGH: external device releases the clock.
+    await load_and_start(dut, words, initial_uio=0x01)
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    # Verify that SHIFT actively drives SCLK LOW through open-drain.
+    reached_driven_low = False
+
+    for _ in range(300):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if (
+            int(shift.busy_o.value) == 1
+            and int(shift.sclk_o.value) == 0
+        ):
+            reached_driven_low = True
+            assert (int(dut.uio_oe.value) & 0x01) == 1, (
+                "Open-drain SCLK LOW was not actively driven "
+                "by asserting UIO0 output-enable"
+            )
+            break
+
+    assert reached_driven_low, (
+        "SPI never reached an active SCLK-LOW state on UIO0"
+    )
+
+    # Wait until the SPI engine releases SCLK HIGH.
+    reached_high = False
+
+    for _ in range(300):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if (
+            int(shift.busy_o.value) == 1
+            and int(shift.sclk_o.value) == 1
+            and (int(dut.uio_oe.value) & 0x01) == 0
+        ):
+            reached_high = True
+            break
+
+    assert reached_high, (
+        "SPI never reached released SCLK-HIGH state on UIO0"
+    )
+
+    # External slave pulls SCLK LOW.
+    dut.uio_in.value = 0x00
+
+    # Wait for the two-stage input synchronizer to observe LOW.
+    synchronized_low = False
+
+    for _ in range(10):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if ((int(project.in_sync.value) >> 8) & 1) == 0:
+            synchronized_low = True
+            break
+
+    assert synchronized_low, (
+        "External SCLK LOW was not observed by the input synchronizer"
+    )
+
+    # Allow several divider periods for the stretch gate to take effect.
+    await ClockCycles(dut.clk, 4 * 8 + 8)
+
+    held_sclk = int(shift.sclk_o.value)
+    held_phase = int(shift.phase.value)
+    held_bits = int(shift.bits_left.value)
+
+    assert held_sclk == 1, (
+        "SCLK changed while external hardware was holding it LOW"
+    )
+    assert int(shift.busy_o.value) == 1, (
+        "SPI transfer incorrectly completed during clock stretching"
+    )
+
+    # Verify that the complete SPI phase and bit count remain frozen.
+    await ClockCycles(dut.clk, 4 * 8 + 8)
+
+    assert int(shift.sclk_o.value) == held_sclk, (
+        "Internal SCLK changed during the external hold"
+    )
+    assert int(shift.phase.value) == held_phase, (
+        "SPI phase advanced during clock stretching"
+    )
+    assert int(shift.bits_left.value) == held_bits, (
+        "SPI bit counter advanced during clock stretching"
+    )
+    assert int(shift.busy_o.value) == 1, (
+        "SPI transfer did not remain busy during clock stretching"
+    )
+
+    # External device releases SCLK.
+    dut.uio_in.value = 0x01
+
+    # The synchronized input should return HIGH and the transfer resume.
+    completed = False
+
+    for _ in range(1200):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if core_done(dut):
+            completed = True
+            break
+
+    assert completed, (
+        "SPI transfer did not resume and complete after SCLK release"
+    )
+    assert core_error(dut) == 0, (
+        "CPU reported an error after clock stretching"
+    )
+    assert int(shift.busy_o.value) == 0, (
+        "Shift engine remained busy after transfer completion"
+    )
+
+    dut._log.info(
+        "SPI CLOCK STRETCH PASS: external LOW held SCLK, "
+        "transfer completed despite external SCLK being held LOW."
+    )
+
+
+@cocotb.test()
+async def test_spi_clock_stretch_cpol1_external_hold_and_release(dut):
+    """Verify CPOL=1 SPI pauses while external hardware holds SCLK low."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    words = [
+        0x1201,  # PIN_OD: enable open-drain on UIO0
+        0xD200,  # CSRW R1, PIN_OD
+
+        0x1207,  # SH_DIV = 7
+        0xD210,  # CSRW R1, SH_DIV
+
+        0x120A,  # SH_CFG: SPI mode, CPOL=1, stretch enabled
+        0xD220,  # CSRW R1, SH_CFG
+
+        0x1230,  # SH_PINS low byte
+        0x1301,  # SH_PINS = 0x0130: SCLK=UIO0, DOUT=UO1, DIN=UI0
+        0xD230,  # CSRW R1, SH_PINS
+
+        0x15A5,  # R2 = 0xA500
+        0xC4B8,  # SHIFT R2, MSB-first, 8 bits
+        0x0100,  # HALT
+    ]
+
+    # UIO0 initially HIGH: external device releases the clock.
+    await load_and_start(dut, words, initial_uio=0x01)
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    # Wait until the SPI engine releases SCLK HIGH.
+    reached_high = False
+
+    for _ in range(300):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if (
+            int(shift.busy_o.value) == 1
+            and int(shift.sclk_o.value) == 1
+            and (int(dut.uio_oe.value) & 0x01) == 0
+        ):
+            reached_high = True
+            break
+
+    assert reached_high, (
+        "SPI never reached released SCLK-HIGH state on UIO0"
+    )
+
+    # External slave pulls SCLK LOW.
+    dut.uio_in.value = 0x00
+
+    # Wait for the two-stage input synchronizer to observe LOW.
+    synchronized_low = False
+
+    for _ in range(10):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if ((int(project.in_sync.value) >> 8) & 1) == 0:
+            synchronized_low = True
+            break
+
+    assert synchronized_low, (
+        "External SCLK LOW was not observed by the input synchronizer"
+    )
+
+    # Allow several divider periods for the stretch gate to take effect.
+    await ClockCycles(dut.clk, 4 * 8 + 8)
+
+    held_sclk = int(shift.sclk_o.value)
+    held_phase = int(shift.phase.value)
+    held_bits = int(shift.bits_left.value)
+
+    assert held_sclk == 1, (
+        "SCLK changed while external hardware was holding it LOW"
+    )
+    assert int(shift.busy_o.value) == 1, (
+        "SPI transfer incorrectly completed during clock stretching"
+    )
+
+    # Verify that the complete SPI phase and bit count remain frozen.
+    await ClockCycles(dut.clk, 4 * 8 + 8)
+
+    assert int(shift.sclk_o.value) == held_sclk, (
+        "Internal SCLK changed during the external hold"
+    )
+    assert int(shift.phase.value) == held_phase, (
+        "SPI phase advanced during clock stretching"
+    )
+    assert int(shift.bits_left.value) == held_bits, (
+        "SPI bit counter advanced during clock stretching"
+    )
+    assert int(shift.busy_o.value) == 1, (
+        "SPI transfer did not remain busy during clock stretching"
+    )
+
+    # External device releases SCLK.
+    dut.uio_in.value = 0x01
+
+    # The synchronized input should return HIGH and the transfer resume.
+    completed = False
+
+    for _ in range(1200):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if core_done(dut):
+            completed = True
+            break
+
+    assert completed, (
+        "SPI transfer did not resume and complete after SCLK release"
+    )
+    assert core_error(dut) == 0, (
+        "CPU reported an error after clock stretching"
+    )
+    assert int(shift.busy_o.value) == 0, (
+        "Shift engine remained busy after transfer completion"
+    )
+
+    dut._log.info(
+        "SPI CPOL=1 CLOCK STRETCH PASS: external LOW held SCLK, "
+        "phase and bit count remained frozen, transfer resumed on release."
+    )
+
+
+@cocotb.test()
+async def test_spi_clock_stretch_late_phase_long_hold(dut):
+    """Verify late-phase SPI stretching during a long external hold."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    words = [
+        0x1201,  # PIN_OD: enable open-drain on UIO0
+        0xD200,  # CSRW R1, PIN_OD
+
+        0x1207,  # SH_DIV = 7
+        0xD210,  # CSRW R1, SH_DIV
+
+        0x1208,  # SH_CFG: SPI mode, stretch enabled
+        0xD220,  # CSRW R1, SH_CFG
+
+        0x1230,  # SH_PINS low byte
+        0x1301,  # SH_PINS = 0x0130: SCLK=UIO0, DOUT=UO1, DIN=UI0
+        0xD230,  # CSRW R1, SH_PINS
+
+        0x15A5,  # R2 = 0xA500
+        0xC4B8,  # SHIFT R2, MSB-first, 8 bits
+        0x0100,  # HALT
+    ]
+
+    # UIO0 initially HIGH: external device releases the clock.
+    await load_and_start(dut, words, initial_uio=0x01)
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    # Wait until the SPI engine releases SCLK HIGH.
+    reached_high = False
+
+    for _ in range(300):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if (
+            int(shift.busy_o.value) == 1
+            and int(shift.sclk_o.value) == 1
+            and (int(dut.uio_oe.value) & 0x01) == 0
+            and int(shift.bits_left.value) <= 3
+        ):
+            reached_high = True
+            break
+
+    assert reached_high, (
+        "SPI never reached released SCLK-HIGH state on UIO0"
+    )
+
+    # External slave pulls SCLK LOW.
+    dut.uio_in.value = 0x00
+
+    # Wait for the two-stage input synchronizer to observe LOW.
+    synchronized_low = False
+
+    for _ in range(10):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if ((int(project.in_sync.value) >> 8) & 1) == 0:
+            synchronized_low = True
+            break
+
+    assert synchronized_low, (
+        "External SCLK LOW was not observed by the input synchronizer"
+    )
+
+    # Allow several divider periods for the stretch gate to take effect.
+    await ClockCycles(dut.clk, 1000)
+
+    held_sclk = int(shift.sclk_o.value)
+    held_phase = int(shift.phase.value)
+    held_bits = int(shift.bits_left.value)
+
+    assert held_sclk == 1, (
+        "SCLK changed while external hardware was holding it LOW"
+    )
+    assert int(shift.busy_o.value) == 1, (
+        "SPI transfer incorrectly completed during clock stretching"
+    )
+
+    # Verify that the complete SPI phase and bit count remain frozen.
+    await ClockCycles(dut.clk, 1000)
+
+    assert int(shift.sclk_o.value) == held_sclk, (
+        "Internal SCLK changed during the external hold"
+    )
+    assert int(shift.phase.value) == held_phase, (
+        "SPI phase advanced during clock stretching"
+    )
+    assert int(shift.bits_left.value) == held_bits, (
+        "SPI bit counter advanced during clock stretching"
+    )
+    assert int(shift.busy_o.value) == 1, (
+        "SPI transfer did not remain busy during clock stretching"
+    )
+
+    # External device releases SCLK.
+    dut.uio_in.value = 0x01
+
+    # The synchronized input should return HIGH and the transfer resume.
+    completed = False
+
+    for _ in range(1200):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if core_done(dut):
+            completed = True
+            break
+
+    assert completed, (
+        "SPI transfer did not resume and complete after SCLK release"
+    )
+    assert core_error(dut) == 0, (
+        "CPU reported an error after clock stretching"
+    )
+    assert int(shift.busy_o.value) == 0, (
+        "Shift engine remained busy after transfer completion"
+    )
+
+    dut._log.info(
+        "SPI LATE-PHASE LONG-HOLD PASS: external LOW held SCLK, "
+        "phase and bit count remained frozen, transfer resumed on release."
+    )
+
+
+@cocotb.test()
+async def test_spi_clock_stretch_disabled_ignores_external_hold(dut):
+    """Verify SPI continues when external SCLK is held LOW but stretching is disabled."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    words = [
+        0x1201,  # PIN_OD: enable open-drain on UIO0
+        0xD200,  # CSRW R1, PIN_OD
+
+        0x1207,  # SH_DIV = 7
+        0xD210,  # CSRW R1, SH_DIV
+
+        0x1200,  # SH_CFG: SPI mode, stretching disabled
+        0xD220,  # CSRW R1, SH_CFG
+
+        0x1230,  # SH_PINS low byte
+        0x1301,  # SH_PINS = 0x0130: SCLK=UIO0, DOUT=UO1, DIN=UI0
+        0xD230,  # CSRW R1, SH_PINS
+
+        0x15A5,  # R2 = 0xA500
+        0xC4B8,  # SHIFT R2, MSB-first, 8 bits
+        0x0100,  # HALT
+    ]
+
+    # UIO0 initially HIGH: external device releases the clock.
+    await load_and_start(dut, words, initial_uio=0x01)
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    # Wait until the SPI engine releases SCLK HIGH.
+    reached_high = False
+
+    for _ in range(300):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if (
+            int(shift.busy_o.value) == 1
+            and int(shift.sclk_o.value) == 1
+            and (int(dut.uio_oe.value) & 0x01) == 0
+            and int(shift.bits_left.value) <= 3
+        ):
+            reached_high = True
+            break
+
+    assert reached_high, (
+        "SPI never reached released SCLK-HIGH state on UIO0"
+    )
+
+    # External slave pulls SCLK LOW.
+    dut.uio_in.value = 0x00
+
+    # Wait for the two-stage input synchronizer to observe LOW.
+    synchronized_low = False
+
+    for _ in range(10):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if ((int(project.in_sync.value) >> 8) & 1) == 0:
+            synchronized_low = True
+            break
+
+    assert synchronized_low, (
+        "External SCLK LOW was not observed by the input synchronizer"
+    )
+
+    # With stretching disabled, the internal engine must keep advancing.
+    bits_before = int(shift.bits_left.value)
+    phase_before = int(shift.phase.value)
+
+    await ClockCycles(dut.clk, 100)
+
+    bits_after = int(shift.bits_left.value)
+    phase_after = int(shift.phase.value)
+
+    assert (
+        bits_after < bits_before or phase_after != phase_before
+    ), (
+        "SPI phase and bit counter did not advance with stretching disabled"
+    )
+
+    assert int(dut.uio_in.value) & 0x01 == 0, (
+        "External SCLK was unexpectedly released during the test"
+    )
+
+    # Keep the external clock LOW and wait for the transfer to finish.
+    completed = False
+
+    for _ in range(800):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if core_done(dut):
+            completed = True
+            break
+
+    assert completed, (
+        "SPI did not complete while external SCLK was held LOW "
+        "with stretching disabled"
+    )
+    assert core_error(dut) == 0, (
+        "CPU reported an error with stretching disabled"
+    )
+    assert int(shift.busy_o.value) == 0, (
+        "Shift engine remained busy after completion"
+    )
+    assert int(dut.uio_in.value) & 0x01 == 0, (
+        "External SCLK was not held LOW through transfer completion"
+    )
+
+    dut._log.info(
+        "SPI STRETCH-DISABLED PASS: external LOW held SCLK, "
+        "phase and bit count remained frozen, transfer resumed on release."
+    )
+
+
+@cocotb.test()
+async def test_spi_clock_stretch_multiple_transfer_positions(dut):
+    """Verify SPI stretching at early, middle, and late bit positions."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    words = [
+        0x1201,
+        0xD200,
+        0x1207,
+        0xD210,
+        0x1208,
+        0xD220,
+        0x1230,
+        0x1301,
+        0xD230,
+        0x15A5,
+        0xC4B8,
+        0x0100,
+    ]
+
+    await load_and_start(dut, words, initial_uio=0x01)
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    # Exercise three distinct positions in the same eight-bit transfer.
+    hold_positions = [7, 4, 2]
+
+    for target_bits in hold_positions:
+        reached_position = False
+
+        for _ in range(300):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if (
+                int(shift.busy_o.value) == 1
+                and int(shift.sclk_o.value) == 1
+                and (int(dut.uio_oe.value) & 0x01) == 0
+                and int(shift.bits_left.value) == target_bits
+            ):
+                reached_position = True
+                break
+
+        assert reached_position, (
+            f"SPI did not reach released HIGH at "
+            f"{target_bits} bits remaining"
+        )
+
+        # External device pulls SCLK LOW.
+        dut.uio_in.value = 0x00
+
+        synchronized_low = False
+
+        for _ in range(10):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if ((int(project.in_sync.value) >> 8) & 1) == 0:
+                synchronized_low = True
+                break
+
+        assert synchronized_low, (
+            f"External LOW was not synchronized at "
+            f"{target_bits} bits remaining"
+        )
+
+        # Allow the stretch gate to take effect.
+        await ClockCycles(dut.clk, 16)
+
+        held_sclk = int(shift.sclk_o.value)
+        held_phase = int(shift.phase.value)
+        held_bits = int(shift.bits_left.value)
+
+        assert held_sclk == 1, (
+            f"SCLK changed during hold at {target_bits} bits remaining"
+        )
+        assert held_bits == target_bits, (
+            f"Bit count changed before hold at {target_bits} bits remaining"
+        )
+        assert int(shift.busy_o.value) == 1, (
+            "SPI completed unexpectedly during external hold"
+        )
+
+        # Keep the external clock LOW for 64 more system-clock cycles.
+        await ClockCycles(dut.clk, 64)
+
+        assert int(shift.sclk_o.value) == held_sclk, (
+            f"SCLK changed during hold at {target_bits} bits remaining"
+        )
+        assert int(shift.phase.value) == held_phase, (
+            f"Phase advanced during hold at {target_bits} bits remaining"
+        )
+        assert int(shift.bits_left.value) == held_bits, (
+            f"Bit counter advanced during hold at {target_bits} bits remaining"
+        )
+        assert int(shift.busy_o.value) == 1, (
+            "SPI stopped being busy during external hold"
+        )
+
+        # Release SCLK and wait for the synchronizer to observe HIGH.
+        dut.uio_in.value = 0x01
+
+        synchronized_high = False
+
+        for _ in range(10):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if ((int(project.in_sync.value) >> 8) & 1) == 1:
+                synchronized_high = True
+                break
+
+        assert synchronized_high, (
+            f"External HIGH was not synchronized after "
+            f"hold at {target_bits} bits remaining"
+        )
+
+    # The transfer must finish after all three hold-and-release cycles.
+    completed = False
+
+    for _ in range(1200):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if core_done(dut):
+            completed = True
+            break
+
+    assert completed, (
+        "SPI did not complete after multiple external clock holds"
+    )
+    assert core_error(dut) == 0, (
+        "CPU reported an error after multiple clock-stretch events"
+    )
+    assert int(shift.busy_o.value) == 0, (
+        "Shift engine remained busy after completion"
+    )
+
+    dut._log.info(
+        "SPI MULTI-POSITION STRETCH PASS: early, middle, and late "
+        "holds all froze the transfer and allowed successful recovery."
+    )
+
+
+@cocotb.test()
+async def test_spi_clock_stretch_variable_hold_durations(dut):
+    """Verify SPI stretching across short, medium, and long external holds."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    words = [
+        0x1201,
+        0xD200,
+        0x1207,
+        0xD210,
+        0x1208,
+        0xD220,
+        0x1230,
+        0x1301,
+        0xD230,
+        0x15A5,
+        0xC4B8,
+        0x0100,
+    ]
+
+    await load_and_start(dut, words, initial_uio=0x01)
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    hold_cases = [
+        (7, 1),
+        (4, 19),
+        (2, 257),
+    ]
+
+    for target_bits, hold_cycles in hold_cases:
+        reached_position = False
+
+        for _ in range(300):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if (
+                int(shift.busy_o.value) == 1
+                and int(shift.sclk_o.value) == 1
+                and (int(dut.uio_oe.value) & 0x01) == 0
+                and int(shift.bits_left.value) == target_bits
+            ):
+                reached_position = True
+                break
+
+        assert reached_position, (
+            f"SPI did not reach released HIGH at "
+            f"{target_bits} bits remaining"
+        )
+
+        dut.uio_in.value = 0x00
+
+        synchronized_low = False
+
+        for _ in range(10):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if ((int(project.in_sync.value) >> 8) & 1) == 0:
+                synchronized_low = True
+                break
+
+        assert synchronized_low, (
+            f"External LOW was not synchronized at "
+            f"{target_bits} bits remaining"
+        )
+
+        # Allow the stretch gate to take effect before measuring the hold.
+        await ClockCycles(dut.clk, 4)
+
+        held_sclk = int(shift.sclk_o.value)
+        held_phase = int(shift.phase.value)
+        held_bits = int(shift.bits_left.value)
+
+        assert held_sclk == 1, (
+            f"SCLK changed before hold at {target_bits} bits remaining"
+        )
+        assert held_bits == target_bits, (
+            f"Bit count changed before hold at {target_bits} bits remaining"
+        )
+        assert int(shift.busy_o.value) == 1, (
+            "SPI completed unexpectedly during external hold"
+        )
+
+        await ClockCycles(dut.clk, hold_cycles)
+
+        assert int(shift.sclk_o.value) == held_sclk, (
+            f"SCLK changed during {hold_cycles}-cycle hold"
+        )
+        assert int(shift.phase.value) == held_phase, (
+            f"Phase advanced during {hold_cycles}-cycle hold"
+        )
+        assert int(shift.bits_left.value) == held_bits, (
+            f"Bit counter advanced during {hold_cycles}-cycle hold"
+        )
+        assert int(shift.busy_o.value) == 1, (
+            f"SPI stopped being busy during {hold_cycles}-cycle hold"
+        )
+
+        dut.uio_in.value = 0x01
+
+        synchronized_high = False
+
+        for _ in range(10):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if ((int(project.in_sync.value) >> 8) & 1) == 1:
+                synchronized_high = True
+                break
+
+        assert synchronized_high, (
+            f"External HIGH was not synchronized after "
+            f"{hold_cycles}-cycle hold"
+        )
+
+    completed = False
+
+    for _ in range(1200):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if core_done(dut):
+            completed = True
+            break
+
+    assert completed, (
+        "SPI did not complete after variable-duration external holds"
+    )
+    assert core_error(dut) == 0, (
+        "CPU reported an error after variable-duration clock stretching"
+    )
+    assert int(shift.busy_o.value) == 0, (
+        "Shift engine remained busy after completion"
+    )
+
+    dut._log.info(
+        "SPI VARIABLE-DURATION STRETCH PASS: "
+        "1, 19, and 257-cycle holds recovered successfully."
+    )
+
+
+@cocotb.test()
+async def test_spi_clock_stretch_cpha1_both_polarities(dut):
+    """Verify CPHA=1 stretching for SPI modes 1 and 3."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    for cfg, mode_name in [
+        (0x120C, "mode 1 (CPOL=0, CPHA=1)"),
+        (0x120E, "mode 3 (CPOL=1, CPHA=1)"),
+    ]:
+        words = [
+            0x1201,
+            0xD200,
+            0x1207,
+            0xD210,
+            cfg,
+            0xD220,
+            0x1230,
+            0x1301,
+            0xD230,
+            0x15A5,
+            0xC4B8,
+            0x0100,
+        ]
+
+        await load_and_start(dut, words, initial_uio=0x01)
+
+        reached_high = False
+
+        for _ in range(400):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if (
+                int(shift.busy_o.value) == 1
+                and int(shift.sclk_o.value) == 1
+                and (int(dut.uio_oe.value) & 0x01) == 0
+            ):
+                reached_high = True
+                break
+
+        assert reached_high, (
+            f"SPI {mode_name}: did not reach released SCLK HIGH"
+        )
+
+        # External device pulls SCLK LOW.
+        dut.uio_in.value = 0x00
+
+        synchronized_low = False
+
+        for _ in range(10):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if ((int(project.in_sync.value) >> 8) & 1) == 0:
+                synchronized_low = True
+                break
+
+        assert synchronized_low, (
+            f"SPI {mode_name}: external LOW was not synchronized"
+        )
+
+        # Allow the stretch gate to take effect.
+        await ClockCycles(dut.clk, 40)
+
+        held_sclk = int(shift.sclk_o.value)
+        held_phase = int(shift.phase.value)
+        held_bits = int(shift.bits_left.value)
+
+        assert held_sclk == 1, (
+            f"SPI {mode_name}: SCLK changed during external hold"
+        )
+        assert int(shift.busy_o.value) == 1, (
+            f"SPI {mode_name}: transfer stopped during external hold"
+        )
+
+        await ClockCycles(dut.clk, 128)
+
+        assert int(shift.sclk_o.value) == held_sclk, (
+            f"SPI {mode_name}: SCLK changed during hold"
+        )
+        assert int(shift.phase.value) == held_phase, (
+            f"SPI {mode_name}: phase advanced during hold"
+        )
+        assert int(shift.bits_left.value) == held_bits, (
+            f"SPI {mode_name}: bit count advanced during hold"
+        )
+        assert int(shift.busy_o.value) == 1, (
+            f"SPI {mode_name}: transfer did not remain busy"
+        )
+
+        # External device releases SCLK.
+        dut.uio_in.value = 0x01
+
+        completed = False
+
+        for _ in range(1200):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if core_done(dut):
+                completed = True
+                break
+
+        assert completed, (
+            f"SPI {mode_name}: transfer did not resume after release"
+        )
+        assert core_error(dut) == 0, (
+            f"SPI {mode_name}: CPU reported an error"
+        )
+        assert int(shift.busy_o.value) == 0, (
+            f"SPI {mode_name}: shift engine remained busy"
+        )
+
+        dut._log.info(
+            f"SPI CPHA=1 STRETCH PASS: {mode_name}"
+        )
+
+    dut._log.info(
+        "SPI CPHA=1 STRETCH PASS: both CPOL polarities verified."
+    )
