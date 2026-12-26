@@ -1,0 +1,16 @@
+[options]
+mode prove
+depth 20
+multiclock on
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal in_sync_edge.v in_sync_edge_formal.v
+clk2fflogic
+prep -top in_sync_edge_formal
+
+[files]
+src/pin_controller/in_sync_edge.v
+formal/in_sync_edge_formal.v

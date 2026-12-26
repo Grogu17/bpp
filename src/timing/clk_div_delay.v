@@ -5,10 +5,21 @@ module clk_div_delay (
     output reg tick_o,
     input wire delay_start_i, input wire [15:0] delay_cycles_i,
     output wire delay_busy_o
+`ifdef FORMAL
+    , output wire [15:0] formal_div_count_o
+    , output wire [15:0] formal_delay_count_o
+    , output wire formal_delay_busy_o
+`endif
 );
     reg [15:0] div_count, delay_count;
     reg delay_busy;
     assign delay_busy_o = delay_busy;
+
+`ifdef FORMAL
+    assign formal_div_count_o = div_count;
+    assign formal_delay_count_o = delay_count;
+    assign formal_delay_busy_o = delay_busy;
+`endif
     always @(posedge clk_i or negedge rst_n_i) begin
         if (!rst_n_i) begin div_count<=0; tick_o<=0; delay_count<=0; delay_busy<=0; end
         else begin

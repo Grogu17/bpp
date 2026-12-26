@@ -10,6 +10,9 @@ module io_csr (
     output wire [15:0] tmr_cmp_o, output wire tmr_en_o, output wire tmr_periodic_o,
     output reg tmr_clear_o, output reg tmr_load_o, output reg [15:0] tmr_load_val_o,
     output reg timeout_clr_o
+`ifdef FORMAL
+    , output wire [3:0] formal_sticky_o
+`endif
 );
     reg [7:0] pin_od;
     reg [15:0] sh_div, tmr_cmp;
@@ -20,6 +23,10 @@ module io_csr (
     assign od_mask_o=pin_od; assign sh_div_o=sh_div; assign sh_cfg_o=sh_cfg;
     assign sh_pins_o=sh_pins; assign tmr_cmp_o=tmr_cmp;
     assign tmr_en_o=tmr_en; assign tmr_periodic_o=tmr_periodic;
+
+`ifdef FORMAL
+    assign formal_sticky_o = sticky;
+`endif
     always @* begin
         csr_rdata_o=16'h0000;
         case (csr_addr_i)

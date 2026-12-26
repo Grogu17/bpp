@@ -1,0 +1,16 @@
+[options]
+mode prove
+depth 20
+multiclock on
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal timer_counter.v timer_counter_formal.v
+clk2fflogic
+prep -top timer_counter_formal
+
+[files]
+src/timing/timer_counter.v
+formal/timer_counter_formal.v

@@ -1,6 +1,6 @@
 `default_nettype none
 module pin_ownership #(
-    parameter [15:0] RESERVED_MASK = 16'h0080
+    parameter [15:0] RESERVED_MASK = 16'h0000
 ) (
     input wire [15:0] touch_mask_i,
     input wire [15:0] sh_claim_i,

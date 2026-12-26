@@ -12,6 +12,12 @@ module shift_engine (
     output reg sclk_active_o, output reg dout_active_o,
     input wire din_i, input wire sclk_in_i,
     output reg busy_o, output reg done_o, output reg error_o
+`ifdef FORMAL
+    , output wire [2:0] formal_state_o
+    , output wire [1:0] formal_phase_o
+    , output wire [4:0] formal_bits_left_o
+    , output wire [1:0] formal_stop_left_o
+`endif
 );
     localparam IDLE=3'd0, SYNC_SHIFT=3'd1, ASYNC_WAIT=3'd2,
                ASYNC_START=3'd3, ASYNC_DATA=3'd4, ASYNC_STOP=3'd5;
@@ -21,6 +27,14 @@ module shift_engine (
     reg [15:0] tx_shift, rx_shift;
     reg [1:0] stop_left;
     reg din_prev;
+
+`ifdef FORMAL
+    assign formal_state_o = state;
+    assign formal_phase_o = phase;
+    assign formal_bits_left_o = bits_left;
+    assign formal_stop_left_o = stop_left;
+`endif
+
     wire [4:0] width_count = {1'b0,width_i}+1'b1;
     wire [15:0] rx_shifted = msb_first_i ? {rx_shift[14:0],din_i} : ((rx_shift >> 1) | ({{15{1'b0}},din_i} << width_i));
     wire [15:0] tx_shifted = msb_first_i ? {tx_shift[14:0],1'b0} : {1'b0,tx_shift[15:1]};

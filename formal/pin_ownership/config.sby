@@ -1,0 +1,14 @@
+[options]
+mode prove
+depth 1
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal pin_ownership.v pin_ownership_formal.v
+prep -top pin_ownership_formal
+
+[files]
+src/pin_controller/pin_ownership.v
+formal/pin_ownership_formal.v

@@ -1,0 +1,16 @@
+[options]
+mode prove
+depth 20
+multiclock on
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal -D FORMAL shift_engine.v shift_engine_formal.v
+clk2fflogic
+prep -top shift_engine_formal
+
+[files]
+src/io_engine/shift_engine.v
+formal/shift_engine_formal.v

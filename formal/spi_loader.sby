@@ -1,0 +1,16 @@
+[options]
+mode prove
+depth 20
+multiclock on
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal spi_loader.v spi_loader_formal.v
+clk2fflogic
+prep -top spi_loader_formal
+
+[files]
+src/loader/spi_loader.v
+formal/spi_loader_formal.v

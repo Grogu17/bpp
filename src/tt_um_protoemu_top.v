@@ -23,6 +23,8 @@ module tt_um_protoemu_top #(
     wire mem_we,mem_rd,mem_target;
     wire [ADDR_W-1:0] mem_addr;
     wire [15:0] mem_wdata,mem_rdata;
+    wire imem_rvalid;
+    wire shift_error;
     wire commit_io,commit_cpu,cmd_start,cmd_stop,cmd_reset;
     wire io_busy,io_done,io_error;
     wire [5:0] status_live={valid_io,valid_cpu,exec_mode,io_busy,io_done,io_error};
@@ -39,7 +41,7 @@ module tt_um_protoemu_top #(
         .io_busy_i(io_busy),.io_done_i(io_done),.io_error_i(io_error),.load_mode_o(load_mode),.exec_mode_o(exec_mode),
         .io_start_o(io_start),.io_stop_o(io_stop),.soft_reset_o(soft_reset),.cpu_start_o(),.cpu_stop_o(),
         .program_valid_io_o(valid_io),.program_valid_cpu_o(valid_cpu),.cmd_rejected_o(cmd_rejected),.status_o(mode_status));
-    wire imem_en_core,imem_rvalid;
+    wire imem_en_core;
     wire [ADDR_W-1:0] imem_addr_core;
     wire [15:0] imem_rdata;
     wire imem_en_mux = load_mode ? (mem_we|mem_rd) : imem_en_core;
@@ -71,7 +73,7 @@ module tt_um_protoemu_top #(
     wire [7:0] uo_lat,uio_lat,dir_lat; wire [15:0] touch_mask,grant_mask;
     wire [15:0] sh_drive_mask,sh_drive_val; wire sh_din,sh_sclk_in; wire cfg_err;
     reg cfg_err_latched;
-    wire shift_error = sh_error | cfg_err | cfg_err_latched;
+    assign shift_error = sh_error | cfg_err | cfg_err_latched;
 
     always @(posedge clk or negedge eng_rst_n) begin
         if (!eng_rst_n)
@@ -104,9 +106,9 @@ module tt_um_protoemu_top #(
         .csr_we_o(csr_we),.csr_addr_o(csr_addr),.csr_wdata_o(csr_wd),.csr_rdata_i(csr_rd),.pin_wr_valid_o(pin_wr_valid),.pin_wr_port_o(pin_wr_port),.pin_wr_op_o(pin_wr_op),.pin_wr_data_o(pin_wr_data),
         .pin_rd_idx_o(pin_rd_idx),.pin_rd_level_i(pin_rd_level),.pin_rd_rise_i(pin_rd_rise),.pin_rd_fall_i(pin_rd_fall),.port_sel_o(port_sel),.port_data_i(port_data),
         .dly_start_o(dly_start),.dly_cycles_o(dly_cycles),.dly_busy_i(dly_busy),.tmr_timeout_i(tmr_timeout),.sh_start_o(sh_start),.sh_abort_o(sh_abort),.sh_dir_o(sh_dir),.sh_msb_o(sh_msb),
-        .sh_width_o(sh_width),.sh_tx_data_o(sh_tx),.sh_rx_data_i(sh_rx),.sh_busy_i(sh_busy),.sh_done_i(sh_done),.sh_error_i(shift_error),.ev_illegal_o(ev_illegal),.ev_timeout_o(ev_timeout));
+        .sh_width_o(sh_width),.sh_tx_data_o(sh_tx),.sh_rx_data_i(sh_rx),.sh_rx_writeback_i(!sh_cfg[0] || sh_dir),.sh_busy_i(sh_busy),.sh_done_i(sh_done),.sh_error_i(shift_error),.ev_illegal_o(ev_illegal),.ev_timeout_o(ev_timeout));
     assign port_data = (port_sel==0) ? {8'h00,in_sync[7:0]} : (port_sel==1) ? {8'h00,in_sync[15:8]} : {uio_lat,uo_lat};
-    assign uo_out = {(!cs_active ? io_busy : loader_miso),uo_pin[6:0]};
+    assign uo_out = {(cs_active ? loader_miso : uo_pin[7]),uo_pin[6:0]};
     assign uio_out = uio_pin;
     assign uio_oe = uio_oe_pin;
     wire _unused = ena ^ io_done ^ io_error ^ tmr_match ^ cfg_err ^ sh_busy;

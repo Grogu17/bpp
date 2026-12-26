@@ -133,6 +133,88 @@ async def test_reset_and_safe_pin_state(dut):
 
 
 @cocotb.test()
+async def test_external_reset_during_run_preserves_memory(dut):
+    """Verify external reset during RUN, safe pins, and memory retention."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+    await reset_dut(dut)
+
+    address = 0x20
+    original_data = 0xA55A
+
+    # Load HALT at address zero and known data at a separate address.
+    await spi_frame(dut, make_frame(0x01, addr=0x00, data=0x0100))
+    await spi_frame(dut, make_frame(0x01, addr=address, data=original_data))
+    await spi_frame(dut, make_frame(0x04, data=0x0001))
+    await spi_frame(dut, make_frame(0x05))
+
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+    assert (status >> 5) & 1 == 1, (
+        f"Controller did not enter RUN before external reset: 0x{status:02X}"
+    )
+
+    # Assert the actual external reset while the controller is in RUN.
+    dut.ui_in.value = 0x02  # Keep SPI CS_N high.
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 5)
+
+    assert int(dut.uio_oe.value) == 0, "UIO outputs not disabled during reset"
+    assert int(dut.uio_out.value) == 0, "UIO output not at reset value"
+    assert int(dut.uo_out.value) == 0, "UO output not at reset value"
+
+    # Release reset and allow the synchronizer to release internal reset.
+    dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 10)
+
+    # External reset must return the controller to LOAD and invalidate
+    # the program, while leaving instruction memory contents intact.
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+
+    assert (status >> 5) & 1 == 0, (
+        f"External reset did not return controller to LOAD: 0x{status:02X}"
+    )
+    assert (status >> 7) & 1 == 0, (
+        f"External reset did not invalidate program: 0x{status:02X}"
+    )
+
+    await spi_frame(dut, make_frame(0x03, addr=address))
+    response = await spi_frame(dut, make_frame(0x00))
+    assert response & 0xFFFF == original_data, (
+        f"External reset changed instruction memory: "
+        f"expected 0x{original_data:04X}, got 0x{response & 0xFFFF:04X}"
+    )
+
+    # START must be rejected until a new COMMIT.
+    await spi_frame(dut, make_frame(0x05))
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+
+    assert (status >> 5) & 1 == 0, (
+        "Execution restarted after external reset without COMMIT"
+    )
+    assert (status >> 1) & 1 == 1, (
+        f"START was not rejected after external reset: 0x{status:02X}"
+    )
+
+    # Recommit and confirm that execution can start again.
+    await spi_frame(dut, make_frame(0x04, data=0x0001))
+    await spi_frame(dut, make_frame(0x05))
+    response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(response)
+
+    assert (status >> 7) & 1 == 1, "Program recommit failed after external reset"
+    assert (status >> 5) & 1 == 1, "Execution did not restart after recommit"
+
+    await spi_frame(dut, make_frame(0x06))
+    dut._log.info(
+        "EXTERNAL RESET DURING RUN PASS: returned to LOAD, "
+        "program invalidated, memory retained, and recommit/restart succeeded"
+    )
+
+
+@cocotb.test()
 async def test_loader_idle_state(dut):
     """Verify that the design remains idle without a loader command."""
 
@@ -1216,6 +1298,67 @@ async def test_clock_divider_and_delay(dut):
     dut._log.info("Clock divider and delay verification PASSED")
 
 
+@cocotb.test()
+async def test_input_synchronizer_and_edge_pulses(dut):
+    """Verify two-stage input synchronization and one-cycle edge pulses."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+    await reset_dut(dut)
+
+    sync = dut.user_project.u_input_sync
+    bit_mask = 1 << 8  # UIO0 in {uio_in, ui_in}.
+
+    def check(value, expected, label):
+        actual = int(value)
+        assert actual == expected, (
+            f"{label}: expected {expected}, got {actual}"
+        )
+
+    check(int(sync.sync_meta.value) & bit_mask, 0, "Reset sync_meta")
+    check(int(sync.in_sync_o.value) & bit_mask, 0, "Reset in_sync_o")
+    check(int(sync.prev.value) & bit_mask, 0, "Reset prev")
+    check(int(sync.rise_o.value) & bit_mask, 0, "Reset rise_o")
+    check(int(sync.fall_o.value) & bit_mask, 0, "Reset fall_o")
+
+    async def tick():
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    # Rising transition.
+    dut.uio_in.value = 0x01
+    await tick()
+    check(int(sync.sync_meta.value) & bit_mask, bit_mask, "Rising edge 1: sync_meta")
+    check(int(sync.in_sync_o.value) & bit_mask, 0, "Rising edge 1: in_sync_o")
+    check(int(sync.rise_o.value) & bit_mask, 0, "Rising edge 1: rise_o")
+
+    await tick()
+    check(int(sync.in_sync_o.value) & bit_mask, bit_mask, "Rising edge 2: in_sync_o")
+    check(int(sync.rise_o.value) & bit_mask, bit_mask, "Rising edge 2: rise_o")
+    check(int(sync.fall_o.value) & bit_mask, 0, "Rising edge 2: fall_o")
+
+    await tick()
+    check(int(sync.rise_o.value) & bit_mask, 0, "Rising edge 3: rise pulse ended")
+    check(int(sync.in_sync_o.value) & bit_mask, bit_mask, "Rising edge 3: input remains high")
+
+    # Falling transition.
+    dut.uio_in.value = 0x00
+    await tick()
+    check(int(sync.sync_meta.value) & bit_mask, 0, "Falling edge 1: sync_meta")
+    check(int(sync.in_sync_o.value) & bit_mask, bit_mask, "Falling edge 1: in_sync_o")
+    check(int(sync.fall_o.value) & bit_mask, 0, "Falling edge 1: fall_o")
+
+    await tick()
+    check(int(sync.in_sync_o.value) & bit_mask, 0, "Falling edge 2: in_sync_o")
+    check(int(sync.fall_o.value) & bit_mask, bit_mask, "Falling edge 2: fall_o")
+    check(int(sync.rise_o.value) & bit_mask, 0, "Falling edge 2: rise_o")
+
+    await tick()
+    check(int(sync.fall_o.value) & bit_mask, 0, "Falling edge 3: fall pulse ended")
+    check(int(sync.in_sync_o.value) & bit_mask, 0, "Falling edge 3: input remains low")
+
+    dut._log.info("INPUT SYNCHRONIZER AND EDGE-PULSE TEST PASSED")
+
+
 # ------------------------------------------------------------
 # Pin mapping, ownership, latches and open-drain verification
 # ------------------------------------------------------------
@@ -1248,6 +1391,7 @@ async def test_pin_controller_behaviour(dut):
         "sh_pins_i": pin_map.sh_pins_i,
         "in_sync_i": pin_map.in_sync_i,
         "out_lvl_i": pin_map.out_lvl_i,
+        "dir_lat_i": pin_map.dir_lat_i,
         "rise_i": pin_map.rise_i,
         "fall_i": pin_map.fall_i,
         "shift_active_i": pin_map.shift_active_i,
@@ -1289,14 +1433,129 @@ async def test_pin_controller_behaviour(dut):
     assert int(pin_map.rd_rise_o.value) == 1
     assert int(pin_map.cfg_err_o.value) == 0
 
+    # Exercise every legal SCLK output pin, P8-P23.
+    # P8-P15 use dedicated output-latch feedback.
+    # P16-P23 use synchronized bidirectional input feedback.
+    for sclk_pin in range(8, 24):
+        sclk_bit = sclk_pin - 8
+        sh_pins = sclk_pin | (16 << 5) | (3 << 10)
+
+        drive_map(
+            sh_pins_i=sh_pins,
+            in_sync_i=(1 << sclk_bit),
+            out_lvl_i=(1 << sclk_bit),
+            shift_active_i=1,
+            sclk_active_i=1,
+            dout_active_i=0,
+            sclk_val_i=1,
+        )
+        await settle()
+
+        assert int(pin_map.sh_drive_mask_o.value) == (1 << sclk_bit), (
+            f"SCLK P{sclk_pin}: incorrect SHIFT drive-mask mapping"
+        )
+        assert int(pin_map.sh_drive_val_o.value) == (1 << sclk_bit), (
+            f"SCLK P{sclk_pin}: drive value did not map to the correct bit"
+        )
+        assert int(pin_map.sh_sclk_in_o.value) == 1, (
+            f"SCLK P{sclk_pin}: HIGH feedback was not read correctly"
+        )
+        assert int(pin_map.cfg_err_o.value) == 0, (
+            f"SCLK P{sclk_pin}: valid pin raised a configuration error"
+        )
+
+        # Verify the feedback path also recognizes LOW.
+        drive_map(
+            in_sync_i=0,
+            out_lvl_i=0,
+            sclk_val_i=0,
+        )
+        await settle()
+
+        assert int(pin_map.sh_drive_val_o.value) == 0, (
+            f"SCLK P{sclk_pin}: LOW drive value was not mapped correctly"
+        )
+        assert int(pin_map.sh_sclk_in_o.value) == 0, (
+            f"SCLK P{sclk_pin}: LOW feedback was not read correctly"
+        )
+
+    # P24 and P31 are outside the supported SCLK pin range.
+    for invalid_sclk_pin in (24, 31):
+        drive_map(
+            sh_pins_i=invalid_sclk_pin | (16 << 5) | (3 << 10),
+            shift_active_i=1,
+            sclk_active_i=1,
+            dout_active_i=0,
+        )
+        await settle()
+
+        assert int(pin_map.cfg_err_o.value) == 1, (
+            f"Invalid SCLK P{invalid_sclk_pin} was not rejected"
+        )
+
+    # Restore the original P8 SCLK / P16 DOUT / P3 DIN mapping.
+    drive_map(
+        sh_pins_i=8 | (16 << 5) | (3 << 10),
+        shift_active_i=1,
+        sclk_active_i=1,
+        dout_active_i=1,
+        sclk_val_i=1,
+        dout_val_i=0,
+        rd_idx_i=3,
+        in_sync_i=(1 << 3),
+        out_lvl_i=1,
+        rise_i=(1 << 3),
+        fall_i=0,
+    )
+    await settle()
+
     # Reading output latch P8 maps to out_lvl[0].
-    drive_map(rd_idx_i=8)
+    drive_map(rd_idx_i=8, out_lvl_i=1)
     await settle()
     assert int(pin_map.rd_level_o.value) == 1
+
+    # Reading output latch P15 maps to out_lvl[7].
+    drive_map(rd_idx_i=15, out_lvl_i=(1 << 7))
+    await settle()
+    assert int(pin_map.rd_level_o.value) == 1, (
+        "P15 readback did not return out_lvl_i[7] when HIGH."
+    )
+
+    drive_map(out_lvl_i=0)
+    await settle()
+    assert int(pin_map.rd_level_o.value) == 0, (
+        "P15 readback did not return out_lvl_i[7] when LOW."
+    )
+
+    # P16 configured as an input must be accepted as SHIFT DIN.
+    # P16 maps to synchronized input bit 8 and direction bit 0.
+    drive_map(
+        sh_pins_i=8 | (16 << 5) | (16 << 10),
+        in_sync_i=(1 << 8),
+        dir_lat_i=0,
+        shift_active_i=1,
+        sclk_active_i=0,
+        dout_active_i=0,
+    )
+    await settle()
+    assert int(pin_map.sh_din_o.value) == 1, (
+        "P16 configured as input was not accepted as SHIFT DIN."
+    )
+    assert int(pin_map.cfg_err_o.value) == 0, (
+        "P16 configured as input incorrectly raised a configuration error."
+    )
+
+    # The same P16 configured as an output must be rejected as SHIFT DIN.
+    drive_map(dir_lat_i=1)
+    await settle()
+    assert int(pin_map.cfg_err_o.value) == 1, (
+        "P16 configured as output was incorrectly accepted as SHIFT DIN."
+    )
 
     # P24 is invalid for a shift input.
     drive_map(
         sh_pins_i=8 | (16 << 5) | (24 << 10),
+        dir_lat_i=0,
         shift_active_i=1,
     )
     await settle()
@@ -1333,8 +1592,8 @@ async def test_pin_controller_behaviour(dut):
 
     await settle()
 
-    # P7 is reserved, P8 belongs to shift, P9 belongs to CPU.
-    assert int(ownership.grant_mask_o.value) == (1 << 0)
+    # P7 is available; P8 belongs to shift, P9 belongs to CPU.
+    assert int(ownership.grant_mask_o.value) == ((1 << 0) | (1 << 7))
     assert int(ownership.conflict_o.value) == 1
 
     # Unclaimed P0 and P1 should both be granted.
@@ -1461,6 +1720,80 @@ async def test_pin_controller_behaviour(dut):
 
     assert int(drive_ctrl.uio_out_o.value) == 0xF0
     assert int(drive_ctrl.uio_oe_o.value) == 0xFF
+
+    # ========================================================
+    # 5. SHIFT DRIVE PRIORITY AND SOFTWARE-LATCH RESTORATION
+    # ========================================================
+
+    # Dedicated output UO0: SHIFT overrides the software latch.
+    drive_pin_output(
+        uo_lat_i=0x00, uio_lat_i=0x00, dir_lat_i=0x00,
+        od_mask_i=0x00, sh_drive_mask_i=0x0001,
+        sh_drive_val_i=0x0001,
+    )
+    await settle()
+    assert int(drive_ctrl.uo_out_o.value) & 0x01
+
+    drive_pin_output(sh_drive_val_i=0x0000)
+    await settle()
+    assert (int(drive_ctrl.uo_out_o.value) & 0x01) == 0
+
+    drive_pin_output(sh_drive_mask_i=0x0000)
+    await settle()
+    assert (int(drive_ctrl.uo_out_o.value) & 0x01) == 0, (
+        "UO0 software latch was not restored after SHIFT release"
+    )
+
+    # UIO0 push-pull: SHIFT must enable the driver even when the
+    # software direction register configures UIO0 as an input.
+    drive_pin_output(
+        uio_lat_i=0x01, dir_lat_i=0x00, od_mask_i=0x00,
+        sh_drive_mask_i=0x0100, sh_drive_val_i=0x0000,
+    )
+    await settle()
+    assert (int(drive_ctrl.uio_out_o.value) & 0x01) == 0
+    assert (int(drive_ctrl.uio_oe_o.value) & 0x01) == 1
+
+    drive_pin_output(sh_drive_val_i=0x0100)
+    await settle()
+    assert (int(drive_ctrl.uio_out_o.value) & 0x01) == 1
+    assert (int(drive_ctrl.uio_oe_o.value) & 0x01) == 1
+
+    drive_pin_output(sh_drive_mask_i=0x0000)
+    await settle()
+    assert (int(drive_ctrl.uio_out_o.value) & 0x01) == 1
+    assert (int(drive_ctrl.uio_oe_o.value) & 0x01) == 0, (
+        "UIO0 output-enable remained asserted after SHIFT release"
+    )
+
+    # UIO0 open-drain: SHIFT LOW pulls down; SHIFT HIGH releases.
+    # After release, the software LOW latch and output direction
+    # must regain control.
+    drive_pin_output(
+        uio_lat_i=0x00, dir_lat_i=0x01, od_mask_i=0x01,
+        sh_drive_mask_i=0x0100, sh_drive_val_i=0x0000,
+    )
+    await settle()
+    assert (int(drive_ctrl.uio_out_o.value) & 0x01) == 0
+    assert (int(drive_ctrl.uio_oe_o.value) & 0x01) == 1
+
+    drive_pin_output(sh_drive_val_i=0x0100)
+    await settle()
+    assert (int(drive_ctrl.uio_out_o.value) & 0x01) == 0
+    assert (int(drive_ctrl.uio_oe_o.value) & 0x01) == 0, (
+        "Open-drain SHIFT HIGH did not release UIO0"
+    )
+
+    drive_pin_output(sh_drive_mask_i=0x0000)
+    await settle()
+    assert (int(drive_ctrl.uio_out_o.value) & 0x01) == 0
+    assert (int(drive_ctrl.uio_oe_o.value) & 0x01) == 1, (
+        "UIO0 did not resume software-controlled open-drain LOW"
+    )
+
+    dut._log.info(
+        "SHIFT drive priority, open-drain behavior, and latch restoration PASSED"
+    )
 
     for signal in drive_inputs.values():
         signal.value = Release()
@@ -1830,6 +2163,101 @@ async def test_spi_overlong_frame_rejected_without_write(dut):
     await reset_dut(dut)
 
     await check_malformed_write_is_rejected(dut, 49)
+
+
+@cocotb.test()
+async def test_spi_partial_frame_cs_abort_rejected_without_write(dut):
+    """Deasserting CS after 20 bits must reject the partial WRITE."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    await check_malformed_write_is_rejected(dut, 20)
+
+
+@cocotb.test()
+async def test_spi_external_reset_during_partial_frame(dut):
+    """External reset during capture must discard the partial SPI frame."""
+
+    clock = Clock(dut.clk, 20, unit="ns")
+    cocotb.start_soon(clock.start())
+    await reset_dut(dut)
+
+    address = 0x35
+    original_data = 0x5AA5
+    attempted_data = 0xC33C
+    fresh_address = 0x36
+    fresh_data = 0xA69C
+
+    # Establish a known memory value before starting the partial frame.
+    await spi_frame(dut, make_frame(0x01, address, original_data))
+
+    # Assert CS and clock only the first 20 bits of a different WRITE.
+    partial_frame = make_frame(0x01, address, attempted_data)
+    dut.ui_in.value = 0b00000010
+    await ClockCycles(dut.clk, 8)
+    dut.ui_in.value = 0
+    await ClockCycles(dut.clk, 8)
+
+    for bit_index in range(47, 27, -1):
+        mosi = (partial_frame >> bit_index) & 1
+
+        dut.ui_in.value = mosi << 2
+        await ClockCycles(dut.clk, 4)
+
+        dut.ui_in.value = (mosi << 2) | 1
+        await ClockCycles(dut.clk, 4)
+
+        dut.ui_in.value = mosi << 2
+        await ClockCycles(dut.clk, 4)
+
+    # Keep CS asserted and SCK low while external reset is active.
+    dut.ui_in.value = 0
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 5)
+
+    # Release reset but keep CS asserted while the reset synchronizer
+    # and SPI input synchronizers settle.
+    dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 10)
+
+    # Now deassert CS. The abandoned transaction must not execute.
+    dut.ui_in.value = 0b00000010
+    await ClockCycles(dut.clk, 10)
+
+    # The reset-cleared capture state should reject the empty post-reset
+    # transaction rather than interpreting stale bits as a valid command.
+    status_response = await spi_frame(dut, make_frame(0x00))
+    status = response_status(status_response)
+    assert status & 0x01, (
+        f"Expected frame error after reset-aborted capture, got 0x{status:02X}"
+    )
+
+    # Confirm the partial WRITE did not overwrite the original memory word.
+    await spi_frame(dut, make_frame(0x03, address, 0))
+    read_response = await spi_frame(dut, make_frame(0x00))
+    received_data = read_response & 0xFFFF
+    assert received_data == original_data, (
+        f"Partial WRITE survived reset: expected 0x{original_data:04X}, "
+        f"got 0x{received_data:04X}"
+    )
+
+    # A fresh valid WRITE after reset must still work normally.
+    await spi_frame(dut, make_frame(0x01, fresh_address, fresh_data))
+    await spi_frame(dut, make_frame(0x03, fresh_address, 0))
+    fresh_response = await spi_frame(dut, make_frame(0x00))
+    fresh_received = fresh_response & 0xFFFF
+
+    assert fresh_received == fresh_data, (
+        f"Fresh post-reset WRITE/READ failed: expected 0x{fresh_data:04X}, "
+        f"got 0x{fresh_received:04X}"
+    )
+
+    dut._log.info(
+        "SPI RESET-DURING-CAPTURE PASS: partial frame discarded, "
+        "memory preserved, and fresh transaction accepted"
+    )
 
 
 @cocotb.test()
@@ -2253,14 +2681,14 @@ async def test_spi_loaded_program_drives_uo_output(dut):
 
 
 @cocotb.test()
-async def test_spi_loaded_reserved_pin_write_blocked(dut):
-    """Verify integrated ownership protection for reserved pin P15."""
+async def test_spi_loaded_p15_output_write(dut):
+    """Verify integrated software control of dedicated output P15."""
 
     clock = Clock(dut.clk, 20, unit="ns")
     cocotb.start_soon(clock.start())
     await reset_dut(dut)
 
-    # Attempt reserved P15 write, read conflict CSR into R2, then HALT.
+    # Drive P15 HIGH, read the conflict/status CSR into R2, then HALT.
     await spi_frame(dut, make_frame(0x01, 0x0000, 0x6080))
     await spi_frame(dut, make_frame(0x01, 0x0001, 0xE470))
     await spi_frame(dut, make_frame(0x01, 0x0002, 0x0100))
@@ -2290,27 +2718,32 @@ async def test_spi_loaded_reserved_pin_write_blocked(dut):
         f"Unexpected I/O execution error: status=0x{final_status:02X}"
     )
 
-    # P15 must remain protected: its output-latch bit must stay LOW.
+    # P15's output latch must retain the programmed HIGH value.
     uo_latch = int(dut.user_project.uo_lat.value)
-    assert (uo_latch & 0x80) == 0, (
-        f"Reserved P15 latch was modified: uo_lat=0x{uo_latch:02X}"
+    assert (uo_latch & 0x80) != 0, (
+        f"P15 output latch was not set HIGH: uo_lat=0x{uo_latch:02X}"
     )
 
-    # Sticky bit 1 records the pin ownership conflict.
+    # No ownership conflict should be recorded for the now-available P15.
     sticky = int(dut.user_project.u_csr.sticky.value)
-    assert sticky & 0x02, (
-        f"Pin ownership conflict was not recorded: sticky=0x{sticky:02X}"
+    assert (sticky & 0x02) == 0, (
+        f"Unexpected pin ownership conflict: sticky=0x{sticky:02X}"
     )
 
-    # Verify the conflict flag is readable through CSR[7] by the program.
+    # Verify the conflict flag remains clear in CSR[7] readback.
     r2 = int(dut.user_project.u_regs.regs[2].value)
-    assert r2 & 0x02, (
-        f"CSR conflict readback failed: R2=0x{r2:04X}"
+    assert (r2 & 0x02) == 0, (
+        f"Unexpected CSR conflict readback: R2=0x{r2:04X}"
+    )
+
+    # After the SPI frame ends, P15 must return to its programmed output.
+    assert (int(dut.uo_out.value) & 0x80) != 0, (
+        f"P15 did not resume its programmed HIGH output: "
+        f"uo_out=0x{int(dut.uo_out.value):02X}"
     )
 
     dut._log.info(
-        "PIN OWNERSHIP PASS: P15 protected; sticky conflict "
-        "recorded and successfully read through CSR."
+        "P15 OUTPUT PASS: latch retained HIGH, output restored, no conflict."
     )
 
 

@@ -14,6 +14,18 @@ module spi_loader #(
     output reg commit_io_o, output reg commit_cpu_o,
     output reg cmd_start_o, output reg cmd_stop_o, output reg cmd_reset_o,
     output wire cs_active_o
+`ifdef FORMAL
+    , input wire formal_decode_i
+    , input wire [47:0] formal_frame_i
+    , input wire [5:0] formal_bit_count_i
+    , input wire formal_frame_bad_i
+    , output wire formal_reject_latched_o
+    , output wire formal_response_err_o
+    , output wire formal_physical_decode_event_o
+    , output wire [47:0] formal_physical_frame_o
+    , output wire [5:0] formal_physical_bit_count_o
+    , output wire formal_physical_frame_bad_o
+`endif
 );
     reg sck_meta,sck_sync,sck_prev,cs_meta,cs_sync,cs_prev,mosi_meta,mosi_sync;
     wire sck_rise=sck_sync & ~sck_prev;
@@ -30,6 +42,16 @@ module spi_loader #(
     reg [7:0] cmd; reg [15:0] addr,data;
     reg [7:0] crc_calc;
     integer j;
+`ifdef FORMAL
+    assign formal_reject_latched_o = reject_latched;
+    assign formal_response_err_o = response_err;
+
+    // Observe the physical capture path; these do not drive the design.
+    assign formal_physical_decode_event_o = cs_rise;
+    assign formal_physical_frame_o = frame_shift;
+    assign formal_physical_bit_count_o = bit_count;
+    assign formal_physical_frame_bad_o = frame_bad;
+`endif
     function [7:0] crc8_40;
         input [39:0] bits_in;
         integer n,b;
@@ -43,6 +65,17 @@ module spi_loader #(
             crc8_40=c;
         end
     endfunction
+`ifdef FORMAL
+    wire decode_event = cs_rise | formal_decode_i;
+    wire [47:0] decode_frame = formal_decode_i ? formal_frame_i : frame_shift;
+    wire [5:0] decode_bit_count = formal_decode_i ? formal_bit_count_i : bit_count;
+    wire decode_frame_bad = formal_decode_i ? formal_frame_bad_i : frame_bad;
+`else
+    wire decode_event = cs_rise;
+    wire [47:0] decode_frame = frame_shift;
+    wire [5:0] decode_bit_count = bit_count;
+    wire decode_frame_bad = frame_bad;
+`endif
     always @(posedge clk_i or negedge rst_n_i) begin
         if(!rst_n_i) begin
             sck_meta<=0;sck_sync<=0;sck_prev<=0;cs_meta<=1;cs_sync<=1;cs_prev<=1;mosi_meta<=0;mosi_sync<=0;
@@ -71,12 +104,12 @@ module spi_loader #(
             if(cs_active_o && sck_fall && bit_count<24) begin
                 miso_o<=response_shift[22]; response_shift<={response_shift[22:0],1'b0};
             end
-            if(cs_rise) begin
-                if(bit_count!=48 || frame_bad) begin response_err<=1; reject_latched<=0; end
-                else if(crc8_40(frame_shift[47:8]) != frame_shift[7:0]) begin response_err<=1; reject_latched<=0; end
+            if(decode_event) begin
+                if(decode_bit_count!=48 || decode_frame_bad) begin response_err<=1; reject_latched<=0; end
+                else if(crc8_40(decode_frame[47:8]) != decode_frame[7:0]) begin response_err<=1; reject_latched<=0; end
                 else begin
                     response_err<=0;
-                    cmd=frame_shift[47:40]; addr=frame_shift[39:24]; data=frame_shift[23:8];
+                    cmd=decode_frame[47:40]; addr=decode_frame[39:24]; data=decode_frame[23:8];
                     if ((cmd==8'h01 || cmd==8'h03) && (addr >= (1<<ADDR_W))) reject_latched<=1;
                     else if(exec_mode_i && !(cmd==8'h00 || cmd==8'h06 || cmd==8'h07)) reject_latched<=1;
                     else begin

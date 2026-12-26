@@ -1,0 +1,14 @@
+[options]
+mode prove
+depth 1
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal pin_map.v pin_map_formal.v
+prep -top pin_map_formal
+
+[files]
+src/pin_controller/pin_map.v
+formal/pin_map_formal.v

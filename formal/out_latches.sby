@@ -1,0 +1,16 @@
+[options]
+mode prove
+depth 10
+multiclock on
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal out_latches.v out_latches_formal.v
+clk2fflogic
+prep -top out_latches_formal
+
+[files]
+src/pin_controller/out_latches.v
+formal/out_latches_formal.v

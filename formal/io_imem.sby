@@ -1,0 +1,16 @@
+[options]
+mode prove
+depth 20
+multiclock on
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal -D FORMAL io_imem.v io_imem_formal.v
+clk2fflogic
+prep -top io_imem_formal
+
+[files]
+src/loader/io_imem.v
+formal/io_imem_formal.v

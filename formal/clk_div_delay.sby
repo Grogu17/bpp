@@ -1,0 +1,16 @@
+[options]
+mode prove
+depth 10
+multiclock on
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal -D FORMAL clk_div_delay.v clk_div_delay_formal.v
+clk2fflogic
+prep -top clk_div_delay_formal
+
+[files]
+src/timing/clk_div_delay.v
+formal/clk_div_delay_formal.v

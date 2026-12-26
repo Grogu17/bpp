@@ -493,6 +493,10 @@ async def test_uart_tx_frame(dut):
 
     assert core_done(dut) == 1, "UART program did not finish"
     assert core_error(dut) == 0, "UART program reported an error"
+    assert reg_value(dut, 2) == 0x00A5, (
+    f"UART TX modified its source register: "
+    f"expected 0x00A5, got 0x{reg_value(dut, 2):04X}"
+    )
 
     dut._log.info("UART TX PASS: transmitted 0xA5, LSB first")
 
@@ -1874,10 +1878,704 @@ async def test_shift_invalid_din_pin(dut):
 
 
 @cocotb.test()
-async def test_shift_reserved_sclk_pin(dut):
-    """Reserved SCLK pin P15 must fail-stop a TX SHIFT."""
-    # SCLK=P15, DOUT=P9, DIN=P16
-    await run_pin_configuration_error(dut, 0x412F, 0xC438)
+async def test_shift_accepts_p15_sclk(dut):
+    """P15 is a valid dedicated output for SHIFT SCLK."""
+
+    cocotb.start_soon(
+        Clock(dut.clk, 20, unit="ns").start()
+    )
+
+    # SCLK=P15, DOUT=P9, DIN=P16.
+    words = [
+        0x120F,
+        0x1341,
+        0xD230,
+        0x1400,
+        0x15A5,
+        0xC4B8,
+        0x0100,
+    ]
+
+    await load_and_start(dut, words, initial_uio=0)
+
+    for _ in range(500):
+        if core_done(dut):
+            break
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    assert core_done(dut) == 1, "I/O core did not complete P15 SCLK SHIFT."
+    assert core_error(dut) == 0, "P15 SCLK SHIFT raised an I/O error."
+    assert reg_value(dut, 2) == 0x0000
+
+    shift = dut.user_project.u_shift
+    assert int(shift.busy_o.value) == 0
+    assert int(dut.user_project.sh_drive_mask.value) == 0
+    assert int(shift.sclk_active_o.value) == 0
+    assert int(shift.dout_active_o.value) == 0
+
+    dut._log.info("SHIFT P15 PASS: P15 accepted as SCLK output.")
+
+
+@cocotb.test()
+async def test_shift_sclk_all_dedicated_output_pins(dut):
+    """Verify SHIFT SCLK on every dedicated output P8-P15."""
+
+    cocotb.start_soon(
+        Clock(dut.clk, 20, unit="ns").start()
+    )
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    for sclk_pin in range(8, 16):
+        # SCLK=P8-P15, DOUT=P16 (UIO0), DIN=P3.
+        sh_pins = sclk_pin | (16 << 5) | (3 << 10)
+
+        words = [
+            0x1200 | (sh_pins & 0xFF),
+            0x1300 | ((sh_pins >> 8) & 0xFF),
+            0xD230,
+            0x1400,
+            0x15A5,
+            0xC4B8,
+            0x0100,
+        ]
+
+        await load_and_start(dut, words, initial_uio=0)
+
+        output_bit = sclk_pin - 8
+        observed_levels = set()
+        observed_active = False
+
+        for _ in range(500):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if (
+                int(shift.busy_o.value) == 1
+                and int(shift.sclk_active_o.value) == 1
+            ):
+                observed_active = True
+
+                output = (int(dut.uo_out.value) >> output_bit) & 1
+                expected = int(shift.sclk_o.value)
+
+                assert output == expected, (
+                    f"P{sclk_pin} SCLK mismatch: "
+                    f"output={output}, expected={expected}"
+                )
+
+                observed_levels.add(output)
+
+            if core_done(dut):
+                break
+
+        assert observed_active, f"P{sclk_pin}: SCLK never activated"
+        assert observed_levels == {0, 1}, (
+            f"P{sclk_pin}: expected HIGH and LOW, got {observed_levels}"
+        )
+        assert core_done(dut) == 1, f"P{sclk_pin}: core did not complete"
+        assert core_error(dut) == 0, f"P{sclk_pin}: SHIFT error"
+        assert int(project.sh_drive_mask.value) == 0
+        assert int(shift.sclk_active_o.value) == 0
+        assert int(shift.dout_active_o.value) == 0
+        assert (int(dut.uio_oe.value) & 0x01) == 0, (
+            f"P{sclk_pin}: DOUT P16 output-enable not released"
+        )
+
+        dut._log.info(
+            "DEDICATED SCLK PASS: P%d toggled HIGH/LOW and released.",
+            sclk_pin,
+        )
+
+    dut._log.info("ALL DEDICATED SHIFT SCLK PINS PASS: P8-P15.")
+
+
+@cocotb.test()
+async def test_shift_sclk_all_bidirectional_open_drain_pins(dut):
+    """Verify open-drain SHIFT SCLK on every bidirectional pin P16-P23."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    for sclk_pin in range(16, 24):
+        # SCLK=P16-P23, DOUT=P9, DIN=P3.
+        sh_pins = sclk_pin | (9 << 5) | (3 << 10)
+        uio_bit = sclk_pin - 16
+        mask = 1 << uio_bit
+
+        words = [
+            0x1200 | mask,                         # MOVI R1, OD mask
+            0xD200,                                # CSRW R1, PIN_OD
+            0x1200 | (sh_pins & 0xFF),
+            0x1300 | ((sh_pins >> 8) & 0xFF),
+            0xD230,                                # CSRW R1, SH_PINS
+            0x1400,                                # MOVI R2, 0
+            0x15A5,                                # MOVI R5, 0xA5
+            0xC4B8,                                # SHIFT
+            0x0100,                                # HALT
+        ]
+
+        # External pull-up keeps the selected UIO input HIGH when released.
+        await load_and_start(dut, words, initial_uio=mask)
+
+        observed_levels = set()
+        observed_low_drive = False
+        observed_high_release = False
+
+        for _ in range(500):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if (
+                int(shift.busy_o.value) == 1
+                and int(shift.sclk_active_o.value) == 1
+            ):
+                output = (int(dut.uio_out.value) >> uio_bit) & 1
+                expected = int(shift.sclk_o.value)
+                oe = (int(dut.uio_oe.value) >> uio_bit) & 1
+
+                assert output == 0, (
+                    f"P{sclk_pin}: open-drain output data must stay LOW"
+                )
+
+                if expected == 0:
+                    assert oe == 1, (
+                        f"P{sclk_pin}: OE must be asserted for SCLK LOW"
+                    )
+                    observed_low_drive = True
+                else:
+                    assert oe == 0, (
+                        f"P{sclk_pin}: OE must release for SCLK HIGH"
+                    )
+                    observed_high_release = True
+
+                observed_levels.add(expected)
+
+            if core_done(dut):
+                break
+
+        assert observed_levels == {0, 1}, (
+            f"P{sclk_pin}: expected SCLK LOW and HIGH, got {observed_levels}"
+        )
+        assert observed_low_drive, f"P{sclk_pin}: LOW was not actively driven"
+        assert observed_high_release, f"P{sclk_pin}: HIGH was not released"
+        assert core_done(dut) == 1, f"P{sclk_pin}: core did not complete"
+        assert core_error(dut) == 0, f"P{sclk_pin}: SHIFT error"
+        assert int(project.sh_drive_mask.value) == 0, (
+            f"P{sclk_pin}: SHIFT ownership not released"
+        )
+        assert int(shift.sclk_active_o.value) == 0
+        assert int(shift.dout_active_o.value) == 0
+        assert (int(dut.uio_oe.value) & mask) == 0, (
+            f"P{sclk_pin}: OE not released after SHIFT"
+        )
+
+        dut._log.info(
+            "BIDIRECTIONAL OPEN-DRAIN SCLK PASS: P%d pulled LOW and released HIGH.",
+            sclk_pin,
+        )
+
+    dut._log.info(
+        "ALL BIDIRECTIONAL OPEN-DRAIN SCLK PINS PASS: P16-P23."
+    )
+
+
+@cocotb.test()
+async def test_shift_sclk_all_bidirectional_push_pull_pins(dut):
+    """Verify push-pull SHIFT SCLK on every bidirectional pin P16-P23."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    for sclk_pin in range(16, 24):
+        # SCLK=P16-P23, DOUT=P9, DIN=P3.
+        sh_pins = sclk_pin | (9 << 5) | (3 << 10)
+        uio_bit = sclk_pin - 16
+        mask = 1 << uio_bit
+
+        words = [
+            0x1200 | (sh_pins & 0xFF),
+            0x1300 | ((sh_pins >> 8) & 0xFF),
+            0xD230,
+            0x1400,
+            0x15A5,
+            0xC4B8,
+            0x0100,
+        ]
+
+        await load_and_start(dut, words, initial_uio=0)
+
+        observed_levels = set()
+        observed_active = False
+
+        for _ in range(500):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if (
+                int(shift.busy_o.value) == 1
+                and int(shift.sclk_active_o.value) == 1
+            ):
+                observed_active = True
+
+                output = (int(dut.uio_out.value) >> uio_bit) & 1
+                expected = int(shift.sclk_o.value)
+                oe = (int(dut.uio_oe.value) >> uio_bit) & 1
+
+                assert output == expected, (
+                    f"P{sclk_pin} SCLK mismatch: "
+                    f"output={output}, expected={expected}"
+                )
+                assert oe == 1, (
+                    f"P{sclk_pin}: push-pull output-enable not asserted"
+                )
+
+                observed_levels.add(output)
+
+            if core_done(dut):
+                break
+
+        assert observed_active, f"P{sclk_pin}: SCLK never activated"
+        assert observed_levels == {0, 1}, (
+            f"P{sclk_pin}: expected HIGH and LOW, got {observed_levels}"
+        )
+        assert core_done(dut) == 1, f"P{sclk_pin}: core did not complete"
+        assert core_error(dut) == 0, f"P{sclk_pin}: SHIFT error"
+        assert int(project.sh_drive_mask.value) == 0, (
+            f"P{sclk_pin}: SHIFT ownership not released"
+        )
+        assert int(shift.sclk_active_o.value) == 0
+        assert int(shift.dout_active_o.value) == 0
+        assert (int(dut.uio_oe.value) & mask) == 0, (
+            f"P{sclk_pin}: output-enable not released after SHIFT"
+        )
+
+        dut._log.info(
+            "BIDIRECTIONAL PUSH-PULL SCLK PASS: P%d toggled HIGH/LOW and released.",
+            sclk_pin,
+        )
+
+    dut._log.info(
+        "ALL BIDIRECTIONAL PUSH-PULL SCLK PINS PASS: P16-P23."
+    )
+
+
+@cocotb.test()
+async def test_shift_dout_all_dedicated_output_pins(dut):
+    """Verify push-pull SHIFT DOUT on every dedicated output P8-P15."""
+
+    cocotb.start_soon(
+        Clock(dut.clk, 20, unit="ns").start()
+    )
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    for dout_pin in range(8, 16):
+        # SCLK=P16 (UIO0), DOUT=P8-P15, DIN=P3.
+        # Keep the three signal assignments distinct.
+        sh_pins = 16 | (dout_pin << 5) | (3 << 10)
+
+        words = [
+            0x1200 | (sh_pins & 0xFF),
+            0x1300 | ((sh_pins >> 8) & 0xFF),
+            0xD230,  # CSRW R1, SH_PINS
+            0x1400,  # R2 low byte
+            0x15A5,  # R2 = 0xA500
+            0xC4B8,  # SHIFT R2, MSB-first, 8 bits
+            0x0100,  # HALT
+        ]
+
+        await load_and_start(dut, words, initial_uio=0)
+
+        output_bit = dout_pin - 8
+        observed_levels = set()
+        observed_active = False
+
+        for _ in range(500):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if (
+                int(shift.busy_o.value) == 1
+                and int(shift.dout_active_o.value) == 1
+            ):
+                observed_active = True
+
+                output = (int(dut.uo_out.value) >> output_bit) & 1
+                expected = int(shift.dout_o.value)
+
+                assert output == expected, (
+                    f"P{dout_pin} DOUT mismatch: "
+                    f"output={output}, expected={expected}"
+                )
+
+                observed_levels.add(output)
+
+            if core_done(dut):
+                break
+
+        assert observed_active, (
+            f"P{dout_pin}: SHIFT never activated DOUT"
+        )
+        assert observed_levels == {0, 1}, (
+            f"P{dout_pin}: expected both DOUT levels, "
+            f"observed {observed_levels}"
+        )
+        assert core_done(dut) == 1, (
+            f"P{dout_pin}: SHIFT did not complete"
+        )
+        assert core_error(dut) == 0, (
+            f"P{dout_pin}: SHIFT raised an I/O error"
+        )
+        assert int(project.sh_drive_mask.value) == 0, (
+            f"P{dout_pin}: SHIFT ownership was not released"
+        )
+        assert int(shift.sclk_active_o.value) == 0
+        assert int(shift.dout_active_o.value) == 0
+        assert (int(dut.uio_oe.value) & 0x01) == 0, (
+            f"P{dout_pin}: SCLK P16 output-enable was not released"
+        )
+
+        dut._log.info(
+            "DEDICATED DOUT PASS: P%d drove HIGH and LOW and released.",
+            dout_pin,
+        )
+
+    dut._log.info(
+        "ALL DEDICATED SHIFT DOUT PINS PASS: P8-P15."
+    )
+
+
+@cocotb.test()
+async def test_shift_dout_all_bidirectional_push_pull_pins(dut):
+    """Verify push-pull SHIFT DOUT on every bidirectional pin P16-P23."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    for dout_pin in range(16, 24):
+        # SCLK=P8, DOUT=P16-P23, DIN=P3.
+        sh_pins = 8 | (dout_pin << 5) | (3 << 10)
+        uio_bit = dout_pin - 16
+        mask = 1 << uio_bit
+
+        words = [
+            0x1200 | (sh_pins & 0xFF),
+            0x1300 | ((sh_pins >> 8) & 0xFF),
+            0xD230,
+            0x1400,
+            0x15A5,
+            0xC4B8,
+            0x0100,
+        ]
+
+        await load_and_start(dut, words, initial_uio=0)
+
+        observed_levels = set()
+        observed_active = False
+
+        for _ in range(500):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if (
+                int(shift.busy_o.value) == 1
+                and int(shift.dout_active_o.value) == 1
+            ):
+                observed_active = True
+
+                output = (int(dut.uio_out.value) >> uio_bit) & 1
+                expected = int(shift.dout_o.value)
+                oe = (int(dut.uio_oe.value) >> uio_bit) & 1
+
+                assert output == expected, (
+                    f"P{dout_pin} DOUT mismatch: "
+                    f"output={output}, expected={expected}"
+                )
+                assert oe == 1, (
+                    f"P{dout_pin}: push-pull DOUT OE not asserted"
+                )
+
+                observed_levels.add(output)
+
+            if core_done(dut):
+                break
+
+        assert observed_active, f"P{dout_pin}: DOUT never activated"
+        assert observed_levels == {0, 1}, (
+            f"P{dout_pin}: expected HIGH and LOW, got {observed_levels}"
+        )
+        assert core_done(dut) == 1, f"P{dout_pin}: core did not complete"
+        assert core_error(dut) == 0, f"P{dout_pin}: SHIFT error"
+        assert int(project.sh_drive_mask.value) == 0, (
+            f"P{dout_pin}: SHIFT ownership not released"
+        )
+        assert int(shift.sclk_active_o.value) == 0
+        assert int(shift.dout_active_o.value) == 0
+        assert (int(dut.uio_oe.value) & mask) == 0, (
+            f"P{dout_pin}: output-enable not released after SHIFT"
+        )
+
+        dut._log.info(
+            "BIDIRECTIONAL PUSH-PULL DOUT PASS: P%d drove HIGH/LOW and released.",
+            dout_pin,
+        )
+
+    dut._log.info(
+        "ALL BIDIRECTIONAL PUSH-PULL DOUT PINS PASS: P16-P23."
+    )
+
+
+@cocotb.test()
+async def test_shift_dout_all_bidirectional_open_drain_pins(dut):
+    """Verify open-drain SHIFT DOUT on every bidirectional pin P16-P23."""
+
+    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    for dout_pin in range(16, 24):
+        # SCLK=P8, DOUT=P16-P23, DIN=P3.
+        sh_pins = 8 | (dout_pin << 5) | (3 << 10)
+        uio_bit = dout_pin - 16
+        mask = 1 << uio_bit
+
+        words = [
+            0x1200 | mask,                         # MOVI R1, OD mask
+            0xD200,                                # CSRW R1, PIN_OD
+            0x1200 | (sh_pins & 0xFF),
+            0x1300 | ((sh_pins >> 8) & 0xFF),
+            0xD230,                                # CSRW R1, SH_PINS
+            0x1400,
+            0x15A5,
+            0xC4B8,
+            0x0100,
+        ]
+
+        await load_and_start(dut, words, initial_uio=mask)
+
+        observed_low = False
+        observed_released_high = False
+
+        for _ in range(500):
+            await RisingEdge(dut.clk)
+            await Timer(1, unit="ns")
+
+            if (
+                int(shift.busy_o.value) == 1
+                and int(shift.dout_active_o.value) == 1
+            ):
+                dout = int(shift.dout_o.value)
+                output = (int(dut.uio_out.value) >> uio_bit) & 1
+                oe = (int(dut.uio_oe.value) >> uio_bit) & 1
+
+                assert output == 0, (
+                    f"P{dout_pin}: open-drain output data must stay LOW"
+                )
+
+                if dout == 0:
+                    assert oe == 1, (
+                        f"P{dout_pin}: DOUT LOW did not assert OE"
+                    )
+                    observed_low = True
+                else:
+                    assert oe == 0, (
+                        f"P{dout_pin}: DOUT HIGH did not release OE"
+                    )
+                    observed_released_high = True
+
+            if core_done(dut):
+                break
+
+        assert observed_low, f"P{dout_pin}: never actively pulled LOW"
+        assert observed_released_high, f"P{dout_pin}: never released HIGH"
+        assert core_done(dut) == 1, f"P{dout_pin}: core did not complete"
+        assert core_error(dut) == 0, f"P{dout_pin}: SHIFT error"
+        assert int(project.sh_drive_mask.value) == 0, (
+            f"P{dout_pin}: SHIFT ownership not released"
+        )
+        assert int(shift.sclk_active_o.value) == 0
+        assert int(shift.dout_active_o.value) == 0
+        assert (int(dut.uio_oe.value) & mask) == 0, (
+            f"P{dout_pin}: OE not released after SHIFT"
+        )
+
+        dut._log.info(
+            "BIDIRECTIONAL OPEN-DRAIN DOUT PASS: P%d pulled LOW and released HIGH.",
+            dout_pin,
+        )
+
+    dut._log.info(
+        "ALL BIDIRECTIONAL OPEN-DRAIN DOUT PINS PASS: P16-P23."
+    )
+
+
+@cocotb.test()
+async def test_shift_dout_on_bidirectional_pin(dut):
+    """Verify SHIFT drives DOUT on UIO0 and releases it afterward."""
+
+    cocotb.start_soon(
+        Clock(dut.clk, 20, unit="ns").start()
+    )
+
+    # SH_PINS = 0x0E08:
+    # SCLK=P8, DOUT=P16 (UIO0), DIN=P3.
+    words = [
+        0x1208,  # SH_PINS low byte
+        0x130E,  # SH_PINS high byte
+        0xD230,  # CSRW R1, SH_PINS
+        0x1400,  # R2 low byte
+        0x15A5,  # R2 = 0xA500
+        0xC4B8,  # SHIFT R2, MSB-first, 8 bits
+        0x0100,  # HALT
+    ]
+
+    await load_and_start(dut, words, initial_uio=0)
+
+    project = dut.user_project
+    shift = project.u_shift
+    observed_levels = set()
+    observed_active = False
+
+    for _ in range(500):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if (
+            int(shift.busy_o.value) == 1
+            and int(shift.dout_active_o.value) == 1
+        ):
+            observed_active = True
+
+            oe = int(dut.uio_oe.value)
+            output = int(dut.uio_out.value) & 0x01
+            expected = int(shift.dout_o.value)
+
+            assert oe & 0x01, (
+                "SHIFT DOUT on P16 did not assert UIO0 output-enable"
+            )
+            assert output == expected, (
+                "UIO0 output does not follow the SHIFT DOUT signal"
+            )
+
+            observed_levels.add(output)
+
+        if core_done(dut):
+            break
+
+    assert observed_active, "SHIFT never activated bidirectional DOUT."
+    assert observed_levels == {0, 1}, (
+        f"Expected both DOUT levels on UIO0, observed {observed_levels}"
+    )
+    assert core_done(dut) == 1, "I/O core did not complete the DOUT transfer."
+    assert core_error(dut) == 0, "Bidirectional DOUT raised an I/O error."
+
+    assert (int(dut.uio_oe.value) & 0x01) == 0, (
+        "UIO0 output-enable remained asserted after SHIFT completed"
+    )
+    assert int(project.sh_drive_mask.value) == 0, (
+        "SHIFT drive ownership was not released after completion"
+    )
+    assert int(shift.dout_active_o.value) == 0
+
+    dut._log.info(
+        "SHIFT UIO DOUT PASS: UIO0 drove HIGH and LOW, then released."
+    )
+
+
+@cocotb.test()
+async def test_shift_dout_open_drain_on_bidirectional_pin(dut):
+    """Verify open-drain SHIFT DOUT pulls LOW and releases HIGH on UIO0."""
+
+    cocotb.start_soon(
+        Clock(dut.clk, 20, unit="ns").start()
+    )
+
+    # External pull-up holds UIO0 HIGH when the design releases it.
+    dut.uio_in.value = 0x01
+
+    # SH_PINS = 0x0E08:
+    # SCLK=P8, DOUT=P16 (UIO0), DIN=P3.
+    words = [
+        0x1201,  # PIN_OD: enable open-drain on UIO0
+        0xD200,  # CSRW R1, PIN_OD
+
+        0x1208,  # SH_PINS low byte
+        0x130E,  # SH_PINS high byte
+        0xD230,  # CSRW R1, SH_PINS
+
+        0x1400,  # R2 low byte
+        0x15A5,  # R2 = 0xA500
+        0xC4B8,  # SHIFT R2, MSB-first, 8 bits
+        0x0100,  # HALT
+    ]
+
+    await load_and_start(dut, words, initial_uio=0x01)
+
+    project = dut.user_project
+    shift = project.u_shift
+
+    observed_low = False
+    observed_released_high = False
+
+    for _ in range(500):
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+        if (
+            int(shift.busy_o.value) == 1
+            and int(shift.dout_active_o.value) == 1
+        ):
+            dout = int(shift.dout_o.value)
+            oe = int(dut.uio_oe.value) & 0x01
+            output = int(dut.uio_out.value) & 0x01
+
+            # Open-drain output data must never drive HIGH.
+            assert output == 0, (
+                "Open-drain UIO0 output data unexpectedly drove HIGH"
+            )
+
+            if dout == 0:
+                assert oe == 1, (
+                    "DOUT LOW did not actively pull UIO0 LOW"
+                )
+                observed_low = True
+
+            else:
+                assert oe == 0, (
+                    "DOUT HIGH did not release UIO0"
+                )
+                observed_released_high = True
+
+        if core_done(dut):
+            break
+
+    assert observed_low, "SHIFT never actively pulled open-drain DOUT LOW."
+    assert observed_released_high, "SHIFT never released open-drain DOUT HIGH."
+    assert core_done(dut) == 1, "Open-drain DOUT SHIFT did not complete."
+    assert core_error(dut) == 0, "Open-drain DOUT SHIFT raised an I/O error."
+
+    assert (int(dut.uio_oe.value) & 0x01) == 0, (
+        "UIO0 remained actively driven after SHIFT completed"
+    )
+    assert int(project.sh_drive_mask.value) == 0, (
+        "SHIFT drive ownership was not released after completion"
+    )
+    assert int(shift.dout_active_o.value) == 0
+
+    dut._log.info(
+        "SHIFT OPEN-DRAIN DOUT PASS: UIO0 pulled LOW and released HIGH."
+    )
 
 
 @cocotb.test()
@@ -1942,6 +2640,95 @@ async def test_shift_recovers_after_invalid_pin_configuration(dut):
     dut._log.info(
         "SHIFT RECOVERY PASS: invalid configuration reset successfully; "
         "subsequent valid SPI transfer completed without error"
+    )
+
+
+@cocotb.test()
+async def test_shift_recovers_after_stop_without_external_reset(dut):
+    """Recover from invalid SHIFT configuration using SPI STOP only."""
+
+    # First, trigger a real pin-configuration error.
+    await run_pin_configuration_error(dut, 0x6128, 0xC738)
+
+    assert core_done(dut) == 1
+    assert core_error(dut) == 1
+    assert int(dut.user_project.u_csr.sticky.value) & 0x08
+
+    # Stop execution through the external SPI loader interface.
+    await spi_frame(dut, make_frame(cmd=0x06))
+
+    # Wait for STOPPING to finish and the loader to return to LOAD.
+    load_mode = dut.user_project.load_mode
+    for _ in range(30):
+        if int(load_mode.value) == 1:
+            break
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    assert int(load_mode.value) == 1, (
+        "SPI STOP did not return the controller to LOAD mode"
+    )
+
+    # Allow the soft-reset pulse to propagate through eng_reset_reg.
+    await ClockCycles(dut.clk, 5)
+    assert int(dut.user_project.eng_rst_n.value) == 1, (
+        "Engine reset did not release after SPI STOP"
+    )
+
+    # No external reset is applied. Set P16 high for the next RX transfer.
+    dut.uio_in.value = 0x01
+
+    # Load a valid program: SCLK=P8, DOUT=P9, DIN=P16.
+    # Receive eight HIGH bits into R2, then halt.
+    words = [
+        0x1228,  # SH_PINS low byte
+        0x1341,  # SH_PINS high byte -> 0x4128
+        0xD230,  # CSRW R1, SH_PINS
+        0x1400,  # R2 low byte = 0
+        0x1500,  # R2 high byte = 0
+        0xC4B8,  # 8-bit SPI RX into R2
+        0x0100,  # HALT
+    ]
+
+    for address, instruction in enumerate(words):
+        await spi_frame(
+            dut,
+            make_frame(cmd=0x01, addr=address, data=instruction)
+        )
+
+    await spi_frame(dut, make_frame(cmd=0x04, data=0x0001))
+    await spi_frame(dut, make_frame(cmd=0x05))
+
+    # Wait for the valid SHIFT and HALT to finish.
+    for _ in range(600):
+        if core_done(dut):
+            break
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+
+    assert core_done(dut) == 1, (
+        "Valid program did not complete after STOP-based recovery"
+    )
+    assert core_error(dut) == 0, (
+        "Stale SHIFT error remained after STOP-based recovery"
+    )
+    assert reg_value(dut, 2) == 0x00FF, (
+        f"Valid RX did not commit after recovery: "
+        f"expected 0x00FF, got 0x{reg_value(dut, 2):04X}"
+    )
+    assert (int(dut.user_project.u_csr.sticky.value) & 0x08) == 0, (
+        "SHIFT_ERR sticky flag remained set after soft reset"
+    )
+
+    shift = dut.user_project.u_shift
+    assert int(shift.busy_o.value) == 0
+    assert int(dut.user_project.sh_drive_mask.value) == 0
+    assert int(shift.sclk_active_o.value) == 0
+    assert int(shift.dout_active_o.value) == 0
+
+    dut._log.info(
+        "SHIFT STOP RECOVERY PASS: invalid configuration recovered "
+        "through SPI STOP without external reset; valid RX committed 0x00FF"
     )
 
 

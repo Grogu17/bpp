@@ -1,0 +1,14 @@
+[options]
+mode prove
+depth 1
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal dir_od_ctrl.v dir_od_ctrl_formal.v
+prep -top dir_od_ctrl_formal
+
+[files]
+src/pin_controller/dir_od_ctrl.v
+formal/dir_od_ctrl_formal.v

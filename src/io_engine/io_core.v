@@ -19,8 +19,16 @@ module io_core #(
     input wire tmr_timeout_i,
     output reg sh_start_o, output reg sh_abort_o, output reg sh_dir_o, output reg sh_msb_o,
     output reg [3:0] sh_width_o, output reg [15:0] sh_tx_data_o,
-    input wire [15:0] sh_rx_data_i, input wire sh_busy_i, input wire sh_done_i, input wire sh_error_i,
+    input wire [15:0] sh_rx_data_i, input wire sh_rx_writeback_i, input wire sh_busy_i, input wire sh_done_i, input wire sh_error_i,
     output reg ev_illegal_o, output reg ev_timeout_o
+`ifdef FORMAL
+    , output wire [1:0] formal_state_o
+    , output wire [ADDR_W:0] formal_pc_o
+    , output wire formal_fetch_pending_o
+    , output wire formal_imem_en_o
+    , output wire [ADDR_W-1:0] formal_imem_addr_o
+    , output wire [2:0] formal_shift_rd_o
+`endif
 );
     localparam ST_FETCH=2'd0, ST_EXEC=2'd1, ST_WAIT=2'd2, ST_SHIFT=2'd3;
     reg [1:0] state;
@@ -35,6 +43,22 @@ module io_core #(
     reg wait_is_delay, wait_armed;
     reg [15:0] target;
     reg branch_taken;
+
+`ifdef FORMAL
+    // Shadow the previous SHIFT completion and verify its registered writeback.
+    reg formal_wb_check_pending;
+    reg formal_wb_expected;
+    reg [2:0] formal_wb_rd;
+    reg [15:0] formal_wb_data;
+
+    assign formal_state_o = state;
+    assign formal_pc_o = pc;
+    assign formal_fetch_pending_o = fetch_pending;
+    assign formal_imem_en_o = imem_en_o;
+    assign formal_imem_addr_o = imem_addr_o;
+    assign formal_shift_rd_o = ir[11:9];
+`endif
+
     always @* begin
         rd=ir[11:9]; rs=ir[8:6];
         rf_raddr_a_o = ((ir[15:12]==4'h0) && (ir[11:8]==4'h3)) ? ir[7:5] : rd;
@@ -51,7 +75,33 @@ module io_core #(
             csr_we_o<=0;csr_wdata_o<=0;pin_wr_valid_o<=0;pin_wr_port_o<=0;pin_wr_op_o<=0;pin_wr_data_o<=0;dly_start_o<=0;dly_cycles_o<=0;sh_start_o<=0;sh_abort_o<=0;
             sh_dir_o<=0;sh_msb_o<=0;sh_width_o<=0;sh_tx_data_o<=0;ev_illegal_o<=0;ev_timeout_o<=0;
             wait_level<=0;wait_edge<=0;wait_timeout<=0;wait_is_delay<=0;wait_armed<=0;
+`ifdef FORMAL
+            formal_wb_check_pending <= 1'b0;
+            formal_wb_expected <= 1'b0;
+            formal_wb_rd <= 3'b0;
+            formal_wb_data <= 16'b0;
+`endif
         end else begin
+`ifdef FORMAL
+            // Check the writeback registered by the preceding clock edge.
+            if (formal_wb_check_pending) begin
+                assert (rf_we_o == formal_wb_expected);
+                if (formal_wb_expected) begin
+                    assert (rf_waddr_o == formal_wb_rd);
+                    assert (rf_wdata_o == formal_wb_data);
+                end
+            end
+
+            // Observe only a SHIFT completion actually consumed by the DUT.
+            formal_wb_check_pending <=
+                !start_i && !stop_i && run_i && busy_o &&
+                (state == ST_SHIFT) && sh_done_i && !sh_busy_i;
+
+            formal_wb_expected <=
+                !sh_error_i && sh_rx_writeback_i;
+            formal_wb_rd <= ir[11:9];
+            formal_wb_data <= sh_rx_data_i;
+`endif
             rf_we_o<=0;csr_we_o<=0;pin_wr_valid_o<=0;dly_start_o<=0;sh_start_o<=0;sh_abort_o<=0;ev_illegal_o<=0;ev_timeout_o<=0;
             if(start_i) begin
                 pc<=0;
@@ -190,10 +240,12 @@ module io_core #(
                                 busy_o <= 1'b0;
                                 state <= ST_FETCH;
                             end else begin
-                                // Successful shift: commit received data.
-                                rf_we_o <= 1'b1;
-                                rf_waddr_o <= ir[11:9];
-                                rf_wdata_o <= sh_rx_data_i;
+                                // Commit received data only when RX data is valid.
+                                if (sh_rx_writeback_i) begin
+                                    rf_we_o <= 1'b1;
+                                    rf_waddr_o <= ir[11:9];
+                                    rf_wdata_o <= sh_rx_data_i;
+                                end
 
                                 if (pc + 1 >= (1 << ADDR_W)) begin
                                     error_o <= 1'b1;

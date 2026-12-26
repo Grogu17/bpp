@@ -1,0 +1,16 @@
+[options]
+mode prove
+depth 20
+multiclock on
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal load_exec_ctrl.v load_exec_ctrl_formal.v
+clk2fflogic
+prep -top load_exec_ctrl_formal
+
+[files]
+src/loader/load_exec_ctrl.v
+formal/load_exec_ctrl_formal.v

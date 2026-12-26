@@ -25,13 +25,13 @@ module pin_map (
         rd_fall_o = 1'b0;
         cfg_err_o = 1'b0;
         if (sclk_active_i) begin
-            if ((sclk_pin >= 8 && sclk_pin <= 14) || (sclk_pin >= 16 && sclk_pin <= 23)) begin
+            if ((sclk_pin >= 8 && sclk_pin <= 15) || (sclk_pin >= 16 && sclk_pin <= 23)) begin
                 sh_drive_mask_o[sclk_pin-8] = 1'b1;
                 sh_drive_val_o[sclk_pin-8] = sclk_val_i;
             end else cfg_err_o = 1'b1;
         end
         if (dout_active_i) begin
-            if ((dout_pin >= 8 && dout_pin <= 14) || (dout_pin >= 16 && dout_pin <= 23)) begin
+            if ((dout_pin >= 8 && dout_pin <= 15) || (dout_pin >= 16 && dout_pin <= 23)) begin
                 sh_drive_mask_o[dout_pin-8] = 1'b1;
                 sh_drive_val_o[dout_pin-8] = dout_val_i;
             end else cfg_err_o = 1'b1;
@@ -47,7 +47,7 @@ module pin_map (
         if (sclk_active_i) begin
             if (sclk_pin <= 7) sh_sclk_in_o = in_sync_i[sclk_pin];
             else if (sclk_pin >= 16 && sclk_pin <= 23) sh_sclk_in_o = in_sync_i[sclk_pin-8];
-            else if (sclk_pin >= 8 && sclk_pin <= 14) sh_sclk_in_o = out_lvl_i[sclk_pin-8];
+            else if (sclk_pin >= 8 && sclk_pin <= 15) sh_sclk_in_o = out_lvl_i[sclk_pin-8];
             else cfg_err_o = 1'b1;
         end
         if (sclk_active_i && dout_active_i && (sclk_pin == dout_pin)) cfg_err_o = 1'b1;

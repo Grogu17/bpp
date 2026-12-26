@@ -1,0 +1,16 @@
+[options]
+mode prove
+depth 20
+multiclock on
+
+[engines]
+smtbmc boolector
+
+[script]
+read_verilog -formal -D FORMAL io_regs.v io_regs_formal.v
+clk2fflogic
+prep -top io_regs_formal
+
+[files]
+src/io_engine/io_regs.v
+formal/io_regs_formal.v
