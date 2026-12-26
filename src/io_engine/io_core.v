@@ -37,7 +37,6 @@ module io_core #(
     reg [ADDR_W:0] next_pc;
     reg [15:0] ir;
     reg [15:0] lr;
-    reg [15:0] operand_a, operand_b, result;
     reg [2:0] rd,rs;
     reg wait_level, wait_edge, wait_timeout;
     reg wait_is_delay, wait_armed;
@@ -161,7 +160,7 @@ module io_core #(
                                         busy_o <= 0;
                                         next_pc = pc;
                                     end
-                                    4'h2: begin if(lr >= (1<<ADDR_W)) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else next_pc=lr; end
+                                    4'h2: begin if(lr >= (1<<ADDR_W)) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else next_pc=lr[ADDR_W:0]; end
                                     4'h3: begin if (rf_rdata_a_i!=0) begin dly_start_o<=1;dly_cycles_o<=rf_rdata_a_i;state<=ST_WAIT;wait_is_delay<=1;wait_armed<=0;wait_timeout<=0;wait_edge<=0;next_pc=pc;end end
                                     default: begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end
                                 endcase
@@ -184,7 +183,7 @@ module io_core #(
                                 end
                             end
                             4'h3: begin if(ir[8]) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else begin rf_we_o<=1;rf_waddr_o<=ir[11:9];rf_wdata_o<=rf_rdata_a_i+{{8{ir[7]}},ir[7:0]}; end end
-                            4'h4: begin target={5'b0,ir[10:0]}; if(target >= (1<<ADDR_W)) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else begin if(ir[11]) lr<=pc+1'b1;next_pc=target;end end
+                            4'h4: begin target={5'b0,ir[10:0]}; if(target >= (1<<ADDR_W)) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else begin if(ir[11]) lr<={{(15-ADDR_W){1'b0}},pc}+16'd1;next_pc=target[ADDR_W:0];end end
                             4'h5: begin
                                 branch_taken=0;
                                 case(ir[8:6])
@@ -193,7 +192,7 @@ module io_core #(
                                     2: begin rf_we_o<=1;rf_waddr_o<=ir[11:9];rf_wdata_o<=rf_rdata_a_i-1'b1;branch_taken=(rf_rdata_a_i!=1);end
                                     default: begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end
                                 endcase
-                                if(branch_taken) begin target=pc+1+{{10{ir[5]}},ir[5:0]};if(target >= (1<<ADDR_W)) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else next_pc=target;end
+                                if(branch_taken) begin target={{(15-ADDR_W){1'b0}},pc}+16'd1+{{10{ir[5]}},ir[5:0]};if(target >= (1<<ADDR_W)) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else next_pc=target[ADDR_W:0];end
                             end
                             4'h6: begin
                                 if (ir[9:8] == 2'b11) begin
@@ -211,7 +210,7 @@ module io_core #(
                             end
                             4'h7: begin if(ir[4:0]!=0 || ir[8:7]==3) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else begin pin_wr_valid_o<=1;pin_wr_op_o<=ir[6:5];pin_wr_port_o<=ir[8:7];pin_wr_data_o<=rf_rdata_a_i[7:0];end end
                             4'h8: begin if(ir[5:0]!=0 || ir[8:6]>2) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else begin rf_we_o<=1;rf_waddr_o<=ir[11:9];rf_wdata_o<=port_data_i;end end
-                            4'h9: begin if(ir[10:6]>23) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else if(pin_rd_level_i==ir[11]) begin target=pc+1+{{10{ir[5]}},ir[5:0]};if(target >= (1<<ADDR_W)) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else next_pc=target;end end
+                            4'h9: begin if(ir[10:6]>23) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else if(pin_rd_level_i==ir[11]) begin target={{(15-ADDR_W){1'b0}},pc}+16'd1+{{10{ir[5]}},ir[5:0]};if(target >= (1<<ADDR_W)) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else next_pc=target[ADDR_W:0];end end
                             4'hA: begin if(ir[10:6]>23 || ir[3:0]!=0) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else begin wait_level<=ir[11];wait_edge<=ir[5];wait_timeout<=ir[4];wait_is_delay<=0;wait_armed<=1;state<=ST_WAIT;next_pc=pc;end end
                             4'hB: begin if (ir[11:0]!=0) begin dly_start_o<=1;dly_cycles_o<={4'h0,ir[11:0]};state<=ST_WAIT;wait_is_delay<=1;wait_armed<=0;wait_timeout<=0;wait_edge<=0;next_pc=pc;end end
                             4'hC: begin if(ir[2:0]!=0) begin error_o<=1;ev_illegal_o<=1;done_o<=1;busy_o<=0;end else begin sh_start_o<=1;sh_dir_o<=ir[8];sh_msb_o<=ir[7];sh_width_o<=ir[6:3];sh_tx_data_o<=rf_rdata_a_i;state<=ST_SHIFT;next_pc=pc;end end

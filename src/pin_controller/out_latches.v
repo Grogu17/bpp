@@ -39,6 +39,7 @@ module out_latches (
                     2'd0: for (k=0;k<8;k=k+1) if (grant_mask_i[k]) uo_lat_o[k] <= next_value[k];
                     2'd1: for (k=0;k<8;k=k+1) if (grant_mask_i[k+8]) uio_lat_o[k] <= next_value[k];
                     2'd2: for (k=0;k<8;k=k+1) if (grant_mask_i[k+8]) dir_lat_o[k] <= next_value[k];
+                    default: begin end
                 endcase
             end
 

@@ -13,6 +13,7 @@ module tt_um_protoemu_top #(
     wire load_mode,exec_mode,io_start,io_stop,soft_reset;
     wire valid_io,valid_cpu,cmd_rejected;
     wire [2:0] mode_status;
+    wire cpu_start_unused, cpu_stop_unused;
     reg eng_reset_reg;
     always @(posedge clk or negedge rst_n_s) begin
         if(!rst_n_s) eng_reset_reg<=1'b0;
@@ -39,7 +40,7 @@ module tt_um_protoemu_top #(
         .clk_i(clk),.rst_n_i(rst_n_s),.commit_io_i(commit_io),.commit_cpu_i(commit_cpu),
         .cmd_start_i(cmd_start),.cmd_stop_i(cmd_stop),.cmd_reset_i(cmd_reset),.mem_we_i(mem_we),.mem_target_i(mem_target),
         .io_busy_i(io_busy),.io_done_i(io_done),.io_error_i(io_error),.load_mode_o(load_mode),.exec_mode_o(exec_mode),
-        .io_start_o(io_start),.io_stop_o(io_stop),.soft_reset_o(soft_reset),.cpu_start_o(),.cpu_stop_o(),
+        .io_start_o(io_start),.io_stop_o(io_stop),.soft_reset_o(soft_reset),.cpu_start_o(cpu_start_unused),.cpu_stop_o(cpu_stop_unused),
         .program_valid_io_o(valid_io),.program_valid_cpu_o(valid_cpu),.cmd_rejected_o(cmd_rejected),.status_o(mode_status));
     wire imem_en_core;
     wire [ADDR_W-1:0] imem_addr_core;
@@ -111,6 +112,6 @@ module tt_um_protoemu_top #(
     assign uo_out = {(cs_active ? loader_miso : uo_pin[7]),uo_pin[6:0]};
     assign uio_out = uio_pin;
     assign uio_oe = uio_oe_pin;
-    wire _unused = ena ^ io_done ^ io_error ^ tmr_match ^ cfg_err ^ sh_busy;
+    wire _unused = ena ^ io_done ^ io_error ^ tmr_match ^ cfg_err ^ sh_busy ^ (|mode_status) ^ cpu_start_unused ^ cpu_stop_unused;
 endmodule
 `default_nettype wire

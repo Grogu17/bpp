@@ -36,12 +36,9 @@ module spi_loader #(
     reg [47:0] frame_shift;
     reg [5:0] bit_count;
     reg frame_bad, response_err, reject_latched;
-    reg [23:0] response_shift;
+    reg [22:0] response_shift;
     reg [15:0] rdata_hold;
     reg read_pending;
-    reg [7:0] cmd; reg [15:0] addr,data;
-    reg [7:0] crc_calc;
-    integer j;
 `ifdef FORMAL
     assign formal_reject_latched_o = reject_latched;
     assign formal_response_err_o = response_err;
@@ -54,7 +51,7 @@ module spi_loader #(
 `endif
     function [7:0] crc8_40;
         input [39:0] bits_in;
-        integer n,b;
+        integer n;
         reg [7:0] c;
         begin
             c=0;
@@ -76,6 +73,9 @@ module spi_loader #(
     wire [5:0] decode_bit_count = bit_count;
     wire decode_frame_bad = frame_bad;
 `endif
+    wire [7:0] cmd = decode_frame[47:40];
+    wire [15:0] addr = decode_frame[39:24];
+    wire [15:0] data = decode_frame[23:8];
     always @(posedge clk_i or negedge rst_n_i) begin
         if(!rst_n_i) begin
             sck_meta<=0;sck_sync<=0;sck_prev<=0;cs_meta<=1;cs_sync<=1;cs_prev<=1;mosi_meta<=0;mosi_sync<=0;
@@ -94,7 +94,7 @@ module spi_loader #(
             end
             if(cmd_rejected_i) reject_latched<=1'b1;
             if(cs_fall) begin
-                response_shift <= {{status_live_i[5:0],reject_latched,response_err},rdata_hold};
+                response_shift <= {status_live_i[4:0],reject_latched,response_err,rdata_hold};
                 bit_count<=0; frame_shift<=0; frame_bad<=0; miso_o<=status_live_i[5];
             end
             if(cs_active_o && sck_rise) begin
@@ -102,14 +102,13 @@ module spi_loader #(
                 else frame_bad<=1;
             end
             if(cs_active_o && sck_fall && bit_count<24) begin
-                miso_o<=response_shift[22]; response_shift<={response_shift[22:0],1'b0};
+                miso_o<=response_shift[22]; response_shift<={response_shift[21:0],1'b0};
             end
             if(decode_event) begin
                 if(decode_bit_count!=48 || decode_frame_bad) begin response_err<=1; reject_latched<=0; end
                 else if(crc8_40(decode_frame[47:8]) != decode_frame[7:0]) begin response_err<=1; reject_latched<=0; end
                 else begin
                     response_err<=0;
-                    cmd=decode_frame[47:40]; addr=decode_frame[39:24]; data=decode_frame[23:8];
                     if ((cmd==8'h01 || cmd==8'h03) && (addr >= (1<<ADDR_W))) reject_latched<=1;
                     else if(exec_mode_i && !(cmd==8'h00 || cmd==8'h06 || cmd==8'h07)) reject_latched<=1;
                     else begin

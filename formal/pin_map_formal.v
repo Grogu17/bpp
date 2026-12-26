@@ -29,11 +29,11 @@ module pin_map_formal (
     wire [4:0] din_pin  = sh_pins_i[14:10];
 
     wire valid_sclk =
-        ((sclk_pin >= 8 && sclk_pin <= 14) ||
+        ((sclk_pin >= 8 && sclk_pin <= 15) ||
          (sclk_pin >= 16 && sclk_pin <= 23));
 
     wire valid_dout =
-        ((dout_pin >= 8 && dout_pin <= 14) ||
+        ((dout_pin >= 8 && dout_pin <= 15) ||
          (dout_pin >= 16 && dout_pin <= 23));
 
     wire valid_din =
@@ -64,8 +64,10 @@ module pin_map_formal (
     );
 
     always @* begin
-        // Reserved physical pin must never be driven.
-        assert (sh_drive_mask_o[7] == 1'b0);
+        // P15 maps to drive-mask bit 7 and is valid for SCLK/DOUT.
+        assert (sh_drive_mask_o[7] ==
+            ((sclk_active_i && sclk_pin == 15) ||
+             (dout_active_i && dout_pin == 15)));
 
         // Drive values must only be asserted on selected drive pins.
         assert ((sh_drive_val_o & ~sh_drive_mask_o) == 16'h0000);

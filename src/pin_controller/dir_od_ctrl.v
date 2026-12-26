@@ -6,7 +6,6 @@ module dir_od_ctrl (
     output wire [7:0] uo_out_o, output wire [7:0] uio_out_o,
     output wire [7:0] uio_oe_o
 );
-    wire [7:0] uio_level = sh_drive_mask_i[15:8] ? 8'h00 : uio_lat_i;
     wire [7:0] uio_shift_level = (uio_lat_i & ~sh_drive_mask_i[15:8]) | (sh_drive_val_i[15:8] & sh_drive_mask_i[15:8]);
     wire [7:0] uo_shift_level = (uo_lat_i & ~sh_drive_mask_i[7:0]) | (sh_drive_val_i[7:0] & sh_drive_mask_i[7:0]);
     wire [7:0] drive_en = dir_lat_i | sh_drive_mask_i[15:8];

@@ -37,23 +37,23 @@ module pin_map (
             end else cfg_err_o = 1'b1;
         end
         if (shift_active_i) begin
-            if (din_pin <= 7) sh_din_o = in_sync_i[din_pin];
+            if (din_pin <= 7) sh_din_o = in_sync_i[din_pin[3:0]];
             else if (din_pin >= 16 && din_pin <= 23) begin
-                sh_din_o = in_sync_i[din_pin-8];
-                if (dir_lat_i[din_pin-16]) cfg_err_o = 1'b1;
+                sh_din_o = in_sync_i[{1'b1, din_pin[2:0]}];
+                if (dir_lat_i[din_pin[2:0]]) cfg_err_o = 1'b1;
             end
             else cfg_err_o = 1'b1;
         end
         if (sclk_active_i) begin
-            if (sclk_pin <= 7) sh_sclk_in_o = in_sync_i[sclk_pin];
-            else if (sclk_pin >= 16 && sclk_pin <= 23) sh_sclk_in_o = in_sync_i[sclk_pin-8];
+            if (sclk_pin <= 7) sh_sclk_in_o = in_sync_i[sclk_pin[3:0]];
+            else if (sclk_pin >= 16 && sclk_pin <= 23) sh_sclk_in_o = in_sync_i[{1'b1, sclk_pin[2:0]}];
             else if (sclk_pin >= 8 && sclk_pin <= 15) sh_sclk_in_o = out_lvl_i[sclk_pin-8];
             else cfg_err_o = 1'b1;
         end
         if (sclk_active_i && dout_active_i && (sclk_pin == dout_pin)) cfg_err_o = 1'b1;
-        if (rd_idx_i <= 7) begin rd_level_o=in_sync_i[rd_idx_i]; rd_rise_o=rise_i[rd_idx_i]; rd_fall_o=fall_i[rd_idx_i]; end
-        else if (rd_idx_i <= 15) begin rd_level_o=out_lvl_i[rd_idx_i-8]; end
-        else if (rd_idx_i <= 23) begin rd_level_o=in_sync_i[rd_idx_i-8]; rd_rise_o=rise_i[rd_idx_i-8]; rd_fall_o=fall_i[rd_idx_i-8]; end
+        if (rd_idx_i <= 7) begin rd_level_o=in_sync_i[{1'b0, rd_idx_i[2:0]}]; rd_rise_o=rise_i[{1'b0, rd_idx_i[2:0]}]; rd_fall_o=fall_i[{1'b0, rd_idx_i[2:0]}]; end
+        else if (rd_idx_i <= 15) begin rd_level_o=out_lvl_i[{1'b0, rd_idx_i[2:0]}]; end
+        else if (rd_idx_i <= 23) begin rd_level_o=in_sync_i[{1'b1, rd_idx_i[2:0]}]; rd_rise_o=rise_i[{1'b1, rd_idx_i[2:0]}]; rd_fall_o=fall_i[{1'b1, rd_idx_i[2:0]}]; end
     end
 endmodule
 `default_nettype wire
