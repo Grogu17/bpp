@@ -1,7 +1,7 @@
 # Tiny Tapeout project information
 project:
   title: "Programmable Protocol Emulator"
-  author: ""
+  author: "VYTRIX"
   discord: ""
   description: "A programmable CPU-driven I/O engine for emulating digital communication protocols."
   language: "Verilog"
