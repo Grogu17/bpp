@@ -10,8 +10,9 @@
 # tile stripe running straight over them. pdngen trims its stripes around
 # macros; this step draws each macro's VPWR/VGND pin columns from the bottom
 # to the top of the core as tile stripes (and tile power pins), which bridges
-# the gap and lands exactly on the macro pins. It warns if a macro pin column
-# is not aligned with an existing tile stripe.
+# the gap and lands exactly on the macro pins. SRAM-column feeds are kept
+# internal (not exported as tile-edge pins), and VPWR stripes are split at
+# the LEF obstruction between VDD! and VDDARRAY!.
 #
 # Column choice (allocate_sram): the grid's stripes moved onto the SRAM's own
 # columns plus complete pairs per region; --sram-all-columns adds every other
@@ -330,7 +331,13 @@ def extend(reader, layer, sram_layer, clearance_um, stack_pitch, pin_face_margin
                 for p in pgroups.pop(k, []):
                     odb.dbBox_destroy(p)
                     pins_dropped += 1
-                odb.dbBox_create(bpin, m, keep.xMin(), keep.yMin(), keep.xMax(), keep.yMax())
+                # SRAM-column stripes are internal macro feeds, not tile-edge
+                # power pins. Do not export full-height BPin rectangles here:
+                # they cross the SRAM's Metal4 OBS gap and trigger PSM-0043.
+                in_sram = any(keep.xMax() > sx0 and keep.xMin() < sx1
+                              for sx0, sx1 in sram_boxes)
+                if not in_sram:
+                    odb.dbBox_create(bpin, m, keep.xMin(), keep.yMin(), keep.xMax(), keep.yMax())
                 pins_dropped -= 1
         for k, ps in pgroups.items():           # pin boxes with no stripe under them
             for p in ps:
@@ -723,6 +730,75 @@ def extend(reader, layer, sram_layer, clearance_um, stack_pitch, pin_face_margin
                                 stacks += 1
             print(f"[INFO] {net_name}: {stacks} via stacks from the {layer} stripes down to the SRAM {sram_layer} columns")
         tidy(net_name, swire, bpin, rails)
+
+        # The IHP SRAM LEF has a Metal4 obstruction between the separate
+        # VDD! and VDDARRAY! pin regions. Split VPWR special-wire stripes at
+        # that gap so no routed shape crosses the obstruction. SRAM-column
+        # BPin rectangles are omitted above; ordinary tile stripes still
+        # provide full-height external VPWR pin geometry.
+        if net_name == "VPWR" and same_layer:
+            split_count = 0
+            x_tol = int(0.01 * dbu)
+            for inst in block.getInsts():
+                master = inst.getMaster()
+                if not (master.isBlock() and is_sram(master)):
+                    continue
+                vdd_term = master.findMTerm("VDD!")
+                array_term = master.findMTerm("VDDARRAY!")
+                if vdd_term is None or array_term is None:
+                    continue
+                ib = inst.getBBox()
+                ox, oy = ib.xMin(), ib.yMin()
+                h = master.getHeight()
+                flipped = inst.getOrient() == "MX"
+
+                def pin_rects(term):
+                    rects = []
+                    for mpin in term.getMPins():
+                        for box in mpin.getGeometry():
+                            tech_layer = box.getTechLayer()
+                            if tech_layer is not None and tech_layer.getName() == layer:
+                                rects.append((box.xMin(), box.xMax(),
+                                              box.yMin(), box.yMax()))
+                    return rects
+
+                vdd_rects = pin_rects(vdd_term)
+                array_rects = pin_rects(array_term)
+                gaps = set()
+                for vx0, vx1, vy0, vy1 in vdd_rects:
+                    for ax0, ax1, ay0, ay1 in array_rects:
+                        if abs(vx0 - ax0) > x_tol or abs(vx1 - ax1) > x_tol:
+                            continue
+                        if vy1 >= ay0:
+                            continue
+                        if flipped:
+                            gaps.add((ox + vx0, ox + vx1,
+                                      oy + h - ay0, oy + h - vy1))
+                        else:
+                            gaps.add((ox + vx0, ox + vx1,
+                                      oy + vy1, oy + ay0))
+
+                for gx0, gx1, gap_lo, gap_hi in sorted(gaps):
+                    for stripe in list(swire.getWires()):
+                        tech_layer = stripe.getTechLayer()
+                        if tech_layer is None or tech_layer.getName() != layer:
+                            continue
+                        if (stripe.yMax() - stripe.yMin()) <= (stripe.xMax() - stripe.xMin()):
+                            continue
+                        if abs(stripe.xMin() - gx0) > x_tol or abs(stripe.xMax() - gx1) > x_tol:
+                            continue
+                        if stripe.yMin() >= gap_lo or stripe.yMax() <= gap_hi:
+                            continue
+                        sx0, sy0 = stripe.xMin(), stripe.yMin()
+                        sx1, sy1 = stripe.xMax(), stripe.yMax()
+                        odb.dbSBox_destroy(stripe)
+                        if sy0 < gap_lo:
+                            odb.dbSBox_create(swire, m, sx0, sy0, sx1, gap_lo, "STRIPE")
+                        if sy1 > gap_hi:
+                            odb.dbSBox_create(swire, m, sx0, gap_hi, sx1, sy1, "STRIPE")
+                        split_count += 1
+            print(f"[INFO] VPWR: split {split_count} SRAM-column stripes around Metal4 OBS gaps")
+
 
         
 

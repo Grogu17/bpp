@@ -28,6 +28,7 @@ class ExtendPowerStripes(OdbpyStep):
         Variable("EXTEND_STRIPES_LAYER", str, "The tile's vertical single-layer PDN layer, which is also the layer of the IHP SRAM's power columns.", default="Metal4"),
         Variable("EXTEND_STRIPES_CLEARANCE", Decimal, "Spacing kept between a drawn stripe and the tile's signal pins on the stripe layer.", units="µm", default=Decimal("0.24")),
         Variable("EXTEND_STRIPES_PIN_FACE_MARGIN", Decimal, "No rail via stack within this distance of a macro edge that carries pins (the stack would block the pins' escape); 0 leaves pdngen's stacks alone.", units="µm", default=Decimal("3")),
+        Variable("EXTEND_STRIPES_SRAM_ALL_COLUMNS", bool, "Feed every legal IHP SRAM VPWR/VGND Metal4 power column from the tile grid.", default=False),
         Variable("EXTEND_STRIPES_SRAM_ARRAY_EVERY_OTHER", bool, "In each bit-cell array of an IHP SRAM, add a VPWR/VGND stripe pair on every other available pair position (the grid's pairs stay; the macro's standard-cell band is left as the grid gives it).", default=False),
     ]
 
@@ -40,6 +41,8 @@ class ExtendPowerStripes(OdbpyStep):
             "--clearance", str(self.config["EXTEND_STRIPES_CLEARANCE"]),
             "--pin-face-margin", str(self.config["EXTEND_STRIPES_PIN_FACE_MARGIN"]),
         ]
+        if self.config["EXTEND_STRIPES_SRAM_ALL_COLUMNS"]:
+            cmd += ["--sram-all-columns"]
         if self.config["EXTEND_STRIPES_SRAM_ARRAY_EVERY_OTHER"]:
             cmd += ["--sram-array-every-other"]
         return cmd
