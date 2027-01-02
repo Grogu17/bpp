@@ -724,78 +724,7 @@ def extend(reader, layer, sram_layer, clearance_um, stack_pitch, pin_face_margin
             print(f"[INFO] {net_name}: {stacks} via stacks from the {layer} stripes down to the SRAM {sram_layer} columns")
         tidy(net_name, swire, bpin, rails)
 
-        # The IHP SRAM LEF has a Metal4 obstruction between the separate
-        # VDD! and VDDARRAY! pin regions.  A continuous VPWR stripe on a
-        # matching column therefore shorts to the macro obstruction in
-        # OpenROAD's power-grid connectivity check.  Split only the physical
-        # stripe at the actual pin-region boundary; keep the full-height BPin
-        # rectangle made by tidy() for Tiny Tapeout's abstract power pin.
-        if net_name == "VPWR" and same_layer:
-            split_count = 0
-            x_tol = int(0.01 * dbu)
-            for inst in block.getInsts():
-                master = inst.getMaster()
-                if not (master.isBlock() and is_sram(master)):
-                    continue
-
-                vdd_term = master.findMTerm("VDD!")
-                array_term = master.findMTerm("VDDARRAY!")
-                if vdd_term is None or array_term is None:
-                    continue
-
-                ib = inst.getBBox()
-                ox, oy = ib.xMin(), ib.yMin()
-                h = master.getHeight()
-                flipped = inst.getOrient() == "MX"
-
-                def pin_rects(term):
-                    rects = []
-                    for mpin in term.getMPins():
-                        for box in mpin.getGeometry():
-                            tech_layer = box.getTechLayer()
-                            if tech_layer is not None and tech_layer.getName() == layer:
-                                rects.append((box.xMin(), box.xMax(),
-                                              box.yMin(), box.yMax()))
-                    return rects
-
-                vdd_rects = pin_rects(vdd_term)
-                array_rects = pin_rects(array_term)
-                gaps = set()
-                for vx0, vx1, vy0, vy1 in vdd_rects:
-                    for ax0, ax1, ay0, ay1 in array_rects:
-                        if abs(vx0 - ax0) > x_tol or abs(vx1 - ax1) > x_tol:
-                            continue
-                        if vy1 >= ay0:
-                            continue
-                        if flipped:
-                            gaps.add((ox + vx0, ox + vx1,
-                                      oy + h - ay0, oy + h - vy1))
-                        else:
-                            gaps.add((ox + vx0, ox + vx1,
-                                      oy + vy1, oy + ay0))
-
-                for gx0, gx1, gap_lo, gap_hi in sorted(gaps):
-                    for stripe in list(swire.getWires()):
-                        tech_layer = stripe.getTechLayer()
-                        if tech_layer is None or tech_layer.getName() != layer:
-                            continue
-                        if (stripe.yMax() - stripe.yMin()) <= (stripe.xMax() - stripe.xMin()):
-                            continue
-                        if abs(stripe.xMin() - gx0) > x_tol or abs(stripe.xMax() - gx1) > x_tol:
-                            continue
-                        if stripe.yMin() >= gap_lo or stripe.yMax() <= gap_hi:
-                            continue
-
-                        sx0, sy0 = stripe.xMin(), stripe.yMin()
-                        sx1, sy1 = stripe.xMax(), stripe.yMax()
-                        odb.dbSBox_destroy(stripe)
-                        if sy0 < gap_lo:
-                            odb.dbSBox_create(swire, m, sx0, sy0, sx1, gap_lo, "STRIPE")
-                        if sy1 > gap_hi:
-                            odb.dbSBox_create(swire, m, sx0, gap_hi, sx1, sy1, "STRIPE")
-                        split_count += 1
-
-            print(f"[INFO] VPWR: split {split_count} SRAM-column stripes around the Metal4 obstruction gaps")
+        
 
 
 if __name__ == "__main__":
