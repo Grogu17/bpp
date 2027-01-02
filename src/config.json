@@ -28,8 +28,8 @@
   "FP_PDN_MULTILAYER": 0,
   "PDN_CFG": "dir::pdn_cfg.tcl",
   "PDN_MACRO_CONNECTIONS": [
-    "sram VPWR VGND VDD! VSS!",
-    "sram VPWR VGND VDDARRAY! VSS!"
+    "u_imem.gen_sram.u_imem_sram VPWR VGND VDD! VSS!",
+    "u_imem.gen_sram.u_imem_sram VPWR VGND VDDARRAY! VSS!"
   ],
   "MACROS": {
     "RM_IHPSG13_1P_256x16_c2_bm_bist": {
