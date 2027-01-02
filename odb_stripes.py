@@ -331,12 +331,21 @@ def extend(reader, layer, sram_layer, clearance_um, stack_pitch, pin_face_margin
                 for p in pgroups.pop(k, []):
                     odb.dbBox_destroy(p)
                     pins_dropped += 1
-                # SRAM-column stripes are internal macro feeds, not tile-edge
-                # power pins. Do not export full-height BPin rectangles here:
-                # they cross the SRAM's Metal4 OBS gap and trigger PSM-0043.
+                # SRAM-column feeds must still reach the tile's top-level
+                # power port. A Metal4 BPin would cross the SRAM's Metal4 OBS
+                # gap and trigger PSM-0043, so export the feed on unobstructed
+                # Metal3 and stitch it to the Metal4 stripe on both sides.
                 in_sram = any(keep.xMax() > sx0 and keep.xMin() < sx1
                               for sx0, sx1 in sram_boxes)
-                if not in_sram:
+                if in_sram:
+                    pin_layer = tech.findLayer("Metal3")
+                    if pin_layer is None or not rail_vias:
+                        raise click.ClickException("SRAM power feed needs Metal3 and a Metal1-to-Metal4 via stack")
+                    odb.dbBox_create(bpin, pin_layer, keep.xMin(), ylo, keep.xMax(), yhi)
+                    cx = (keep.xMin() + keep.xMax()) // 2
+                    for py in (ylo + int(5.0 * dbu), yhi - int(5.0 * dbu)):
+                        odb.dbSBox_create(swire, rail_vias[-1], cx, py, "STRIPE")
+                else:
                     odb.dbBox_create(bpin, m, keep.xMin(), keep.yMin(), keep.xMax(), keep.yMax())
                 pins_dropped -= 1
         for k, ps in pgroups.items():           # pin boxes with no stripe under them
