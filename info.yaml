@@ -13,6 +13,7 @@ project:
   top_module: "tt_um_protoemu_top"
 
   source_files:
+    - "sram_bb.v"
     - "common/reset_sync.v"
     - "loader/io_imem.v"
     - "loader/spi_loader.v"

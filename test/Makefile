@@ -6,7 +6,12 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = common/reset_sync.v loader/io_imem.v loader/spi_loader.v loader/load_exec_ctrl.v io_engine/io_regs.v io_engine/io_csr.v io_engine/shift_engine.v io_engine/io_core.v pin_controller/in_sync_edge.v pin_controller/pin_ownership.v pin_controller/out_latches.v pin_controller/dir_od_ctrl.v pin_controller/pin_map.v timing/timer_counter.v timing/clk_div_delay.v tt_um_protoemu_top.v
+PROJECT_SOURCES = sram_bb.v common/reset_sync.v loader/io_imem.v loader/spi_loader.v loader/load_exec_ctrl.v io_engine/io_regs.v io_engine/io_csr.v io_engine/shift_engine.v io_engine/io_core.v pin_controller/in_sync_edge.v pin_controller/pin_ownership.v pin_controller/out_latches.v pin_controller/dir_od_ctrl.v pin_controller/pin_map.v timing/timer_counter.v timing/clk_div_delay.v tt_um_protoemu_top.v
+
+# IHP SRAM behavioural models, used for both RTL and gate-level simulation.
+SRAM_MODEL = $(PWD)/sram_model/RM_IHPSG13_1P_256x16_c2_bm_bist.v $(PWD)/sram_model/RM_IHPSG13_1P_core_behavioral_bm_bist.v
+VERILOG_SOURCES += $(SRAM_MODEL)
+COMPILE_ARGS += -DFUNCTIONAL -DSIM
 
 ifneq ($(GATES),yes)
 
