@@ -514,7 +514,16 @@ async def test_commit_start_write_protection_stop(dut):
     dut._log.info("START without COMMIT correctly rejected")
 
     # -------------------------------------------------
-    # 2. COMMIT the I/O program
+    # 2. Load a known HALT instruction before START.
+    # The hard SRAM model is intentionally uninitialised,
+    # so starting an empty program can propagate X values
+    # into the status path in gate-level simulation.
+    # -------------------------------------------------
+
+    await spi_frame(dut, make_frame(cmd=0x01, addr=0x0000, data=0x0100))
+
+    # -------------------------------------------------
+    # 3. COMMIT the I/O program
     # -------------------------------------------------
 
     await spi_frame(
